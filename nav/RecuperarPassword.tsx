@@ -43,12 +43,12 @@ export default function RecuperarPassword() {
         fondo: '#F0EFFF',
         tarjeta: '#F8F7FF',
         campo: '#F8F7FF',
-        boton: '#394665',
+        boton: '#405078',
         texto: '#1E293B',
         secundario: '#6B7280',
         borde: '#FFFFFF',
-        icono: '#394665',
-        morado: '#5520A8',
+        icono: '#405078',
+        morado: '#405078',
       };
 
   const texto = (tamaño: number) => ({

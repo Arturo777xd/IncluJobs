@@ -3,96 +3,153 @@ import React, {
   createContext,
   useContext,
   useState,
+  useCallback,
+  useMemo,
   ReactNode,
 } from 'react';
 
-// Configuración de accesibilidad
-interface AccesibilidadType {
-  tema: 'claro' | 'oscuro';
-  tamañoTexto: number;
-  altoContraste: boolean;
-  reducirMovimiento: boolean;
+// TIPOS
+type Tema = 'claro' | 'oscuro';
 
-  cambiarTema: (tema: 'claro' | 'oscuro') => void;
+interface AccionesAccesibilidad {
+  cambiarTema: (tema: Tema) => void;
   aumentarTexto: () => void;
   disminuirTexto: () => void;
   alternarContraste: () => void;
   alternarMovimiento: () => void;
 }
 
-// Crear el contexto
-const AccesibilidadContext = createContext<AccesibilidadType | undefined>(
-  undefined
-);
+// CONTEXTOS INDEPENDIENTES
+const TemaContext = createContext<Tema | undefined>(undefined);
+const TamañoTextoContext = createContext<number | undefined>(undefined);
+const ContrasteContext = createContext<boolean | undefined>(undefined);
+const MovimientoContext = createContext<boolean | undefined>(undefined);
 
-// Proveedor global
+const AccionesContext = createContext<
+  AccionesAccesibilidad | undefined
+>(undefined);
+
+// PROVEEDOR GLOBAL
 export function AccesibilidadProvider({
   children,
 }: {
   children: ReactNode;
 }) {
-  const [tema, setTema] = useState<'claro' | 'oscuro'>('claro');
+  const [tema, setTema] = useState<Tema>('claro');
   const [tamañoTexto, setTamañoTexto] = useState(1);
   const [altoContraste, setAltoContraste] = useState(false);
   const [reducirMovimiento, setReducirMovimiento] = useState(false);
 
-  // Cambiar tema
-  const cambiarTema = (nuevoTema: 'claro' | 'oscuro') => {
-    setTema(nuevoTema);
-  };
+  // CAMBIAR TEMA
+  const cambiarTema = useCallback((nuevoTema: Tema) => {
+    setTema(actual =>
+      actual === nuevoTema ? actual : nuevoTema
+    );
+  }, []);
 
-  // Aumentar texto (máximo 150%)
-  const aumentarTexto = () => {
+  // AUMENTAR TEXTO
+  const aumentarTexto = useCallback(() => {
     setTamañoTexto(actual =>
       Math.min(1.5, Math.round((actual + 0.1) * 10) / 10)
     );
-  };
+  }, []);
 
-  // Disminuir texto (mínimo 80%)
-  const disminuirTexto = () => {
+  // DISMINUIR TEXTO
+  const disminuirTexto = useCallback(() => {
     setTamañoTexto(actual =>
       Math.max(0.8, Math.round((actual - 0.1) * 10) / 10)
     );
-  };
+  }, []);
 
-  // Activar o desactivar alto contraste
-  const alternarContraste = () => {
+  // CONTRASTE
+  const alternarContraste = useCallback(() => {
     setAltoContraste(actual => !actual);
-  };
+  }, []);
 
-  // Activar o desactivar reducción de movimiento
-  const alternarMovimiento = () => {
+  // REDUCIR MOVIMIENTO
+  const alternarMovimiento = useCallback(() => {
     setReducirMovimiento(actual => !actual);
-  };
+  }, []);
+
+  // FUNCIONES ESTABLES
+  const acciones = useMemo(
+    () => ({
+      cambiarTema,
+      aumentarTexto,
+      disminuirTexto,
+      alternarContraste,
+      alternarMovimiento,
+    }),
+    [
+      cambiarTema,
+      aumentarTexto,
+      disminuirTexto,
+      alternarContraste,
+      alternarMovimiento,
+    ]
+  );
 
   return (
-    <AccesibilidadContext.Provider
-      value={{
-        tema,
-        tamañoTexto,
-        altoContraste,
-        reducirMovimiento,
-        cambiarTema,
-        aumentarTexto,
-        disminuirTexto,
-        alternarContraste,
-        alternarMovimiento,
-      }}
-    >
-      {children}
-    </AccesibilidadContext.Provider>
+    <AccionesContext.Provider value={acciones}>
+      <TemaContext.Provider value={tema}>
+        <TamañoTextoContext.Provider value={tamañoTexto}>
+          <ContrasteContext.Provider value={altoContraste}>
+            <MovimientoContext.Provider value={reducirMovimiento}>
+              {children}
+            </MovimientoContext.Provider>
+          </ContrasteContext.Provider>
+        </TamañoTextoContext.Provider>
+      </TemaContext.Provider>
+    </AccionesContext.Provider>
   );
 }
 
-// Hook para utilizar la configuración en cualquier pantalla
-export function useAccesibilidad() {
-  const context = useContext(AccesibilidadContext);
+// HOOK PARA VALIDAR CONTEXTOS
+function useRequiredContext<T>(
+  context: React.Context<T | undefined>,
+  nombre: string
+): T {
+  const valor = useContext(context);
 
-  if (!context) {
+  if (valor === undefined) {
     throw new Error(
-      'useAccesibilidad debe utilizarse dentro de AccesibilidadProvider'
+      `${nombre} debe utilizarse dentro de AccesibilidadProvider`
     );
   }
 
-  return context;
+  return valor;
 }
+
+// HOOKS INDIVIDUALES
+export function useTemaAccesibilidad() {
+  return useRequiredContext(TemaContext, 'useTemaAccesibilidad');
+}
+
+export function useTamañoTexto() {
+  return useRequiredContext(TamañoTextoContext, 'useTamañoTexto');
+}
+
+export function useAltoContraste() {
+  return useRequiredContext(ContrasteContext, 'useAltoContraste');
+}
+
+export function useReducirMovimiento() {
+  return useRequiredContext(MovimientoContext, 'useReducirMovimiento');
+}
+
+export function useAccesibilidadAcciones() {
+  return useRequiredContext(AccionesContext, 'useAccesibilidadAcciones');
+}
+
+// COMPATIBILIDAD CON EL CÓDIGO ANTERIOR
+// Lo conservamos mientras migramos las pantallas.
+export function useAccesibilidad() {
+  return {
+    tema: useTemaAccesibilidad(),
+    tamañoTexto: useTamañoTexto(),
+    altoContraste: useAltoContraste(),
+    reducirMovimiento: useReducirMovimiento(),
+    ...useAccesibilidadAcciones(),
+  };
+}
+

@@ -1,4 +1,8 @@
-import React, { useState } from 'react';
+import React, {
+  useState,
+  useMemo,
+  useCallback,
+} from 'react';
 import {
   SafeAreaView,
   ScrollView,
@@ -14,54 +18,65 @@ import {
 } from 'react-native';
 import { NavigationProp, useNavigation } from '@react-navigation/native';
 import Accesibilidad from '../components/Accesibilidad';
-import { useAccesibilidad } from '../context/AccesibilidadContext';
+import {
+  useTemaAccesibilidad,
+  useTamañoTexto,
+} from '../context/AccesibilidadContext';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
 
 type RootStackParamList = {
   Registro: undefined;
   RecuperarPassword: undefined;
+  Inicio: undefined;
 };
 
 export default function Login() {
   const navigation = useNavigation<NavigationProp<RootStackParamList>>();
-  const {
-  tema,
-  tamañoTexto,
-} = useAccesibilidad();
+ 
+  const tema = useTemaAccesibilidad();
+const tamañoTexto = useTamañoTexto();
 
 const oscuro = tema === 'oscuro';
 
-const colores = oscuro
-  ? {
-      fondo: '#252D49',
-      tarjeta: '#212B49',
-      campo: '#252F4D',
-      boton: '#405078',
-      textoBoton: '#F1F2FA',
-      texto: '#F1F2FA',
-      textoSecundario: '#C4CADB',
-      morado: '#C8B4FF',
-      borde: '#596783',
-      decoracion: '#394665',
-      icono: '#D5D9EA',
-    }
-  : {
-      fondo: '#F8F7FF',
-      tarjeta: '#F8F7FF',
-      campo: '#F8F7FF',
-      boton: '#405078',
-      textoBoton: '#FFFFFF',
-      texto: '#1E293B',
-      textoSecundario: '#6B7280',
-      morado: '#6366F1',
-      borde: '#E5E7EB',
-      decoracion: '#E8E7F5',
-      icono: '#394665',
-    };
+const colores = useMemo(
+  () =>
+    oscuro
+      ? {
+          fondo: '#252D49',
+          tarjeta: '#212B49',
+          campo: '#252F4D',
+          boton: '#405078',
+          textoBoton: '#F1F2FA',
+          texto: '#F1F2FA',
+          textoSecundario: '#C4CADB',
+          morado: '#C8B4FF',
+          borde: '#596783',
+          decoracion: '#394665',
+          icono: '#D5D9EA',
+        }
+      : {
+          fondo: '#F8F7FF',
+          tarjeta: '#F8F7FF',
+          campo: '#F8F7FF',
+          boton: '#405078',
+          textoBoton: '#FFFFFF',
+          texto: '#1E293B',
+          textoSecundario: '#6B7280',
+          morado: '#405078',
+          borde: '#E5E7EB',
+          decoracion: '#E8E7F5',
+          icono: '#405078',
+        },
+  [oscuro]
+);
 
-const texto = (tamaño: number) => ({
-  fontSize: tamaño * tamañoTexto,
-});
+const texto = useCallback(
+  (tamaño: number) => ({
+    fontSize: tamaño * tamañoTexto,
+  }),
+  [tamañoTexto]
+);
+
   const [correo, setCorreo] = useState('');
   const [password, setPassword] = useState('');
   const [verPassword, setVerPassword] = useState(false);
@@ -71,7 +86,7 @@ const texto = (tamaño: number) => ({
   const [mensajeExito, setMensajeExito] = useState('');
 
   // valida los datos antes de entrar
-  const validarYEntrar = () => {
+ /* const validarYEntrar = () => {
     setErrorCorreo('');
     setErrorPassword('');
     setMensajeExito('');
@@ -90,21 +105,18 @@ const texto = (tamaño: number) => ({
 
     if (!todoBien) return;
 
-    setMensajeExito('¡Datos correctos! Entrando a IncluJobs...');
-  };
+navigation.navigate('Inicio');
+  }; */
+  const validarYEntrar = useCallback(() => {
+  navigation.navigate('Inicio');
+}, [navigation]);
 
-  // muestra las opciones de accesibilidad
-  const abrirAccesibilidad = () => {
-    Alert.alert(
-      'Accesibilidad',
-      'Aquí estarán disponibles las opciones de accesibilidad de IncluJobs.'
-    );
-  };
+
 
   // muestra la ayuda para recuperar la contraseña
-  const recuperarPassword = () => {
-    navigation.navigate('RecuperarPassword');
-  };
+  const recuperarPassword = useCallback(() => {
+  navigation.navigate('RecuperarPassword');
+}, [navigation]);
 
   return (
     <SafeAreaView
@@ -628,7 +640,7 @@ const styles = StyleSheet.create({
     marginBottom: 13,
   },
   forgotText: {
-    color: '#6366F1',
+    color: '#405078',
     fontSize: 14,
     fontWeight: '700',
     textDecorationLine: 'underline',
@@ -685,7 +697,7 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   registerLink: {
-    color: '#6366F1',
+    color: '#405078',
     fontSize: 15,
     fontWeight: '800',
   },

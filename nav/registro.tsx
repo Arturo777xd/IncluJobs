@@ -12,13 +12,50 @@ import { useNavigation } from '@react-navigation/native';
 import RegistroCandidato from '../components/RegistroCandidato';
 import RegistroEmpresa from '../components/RegistroEmpresa';
 import Accesibilidad from '../components/Accesibilidad';
+import { useAccesibilidad } from '../context/AccesibilidadContext';
 
 export default function Registro() {
   const navigation = useNavigation<any>();
   const [tipoCuenta, setTipoCuenta] = React.useState('candidato');
+  const { tema, tamañoTexto } = useAccesibilidad();
+
+const oscuro = tema === 'oscuro';
+
+const colores = oscuro
+  ? {
+      fondo: '#252D49',
+      tarjeta: '#212B49',
+      campo: '#252F4D',
+      boton: '#405078',
+      textoBoton: '#F1F2FA',
+      texto: '#F1F2FA',
+      textoSecundario: '#C4CADB',
+      morado: '#C8B4FF',
+      borde: '#596783',
+      decoracion: '#394665',
+      icono: '#D5D9EA',
+    }
+  : {
+      fondo: '#F8F7FF',
+      tarjeta: '#FFFFFF',
+      campo: '#F8F7FF',
+      boton: '#405078',
+      textoBoton: '#FFFFFF',
+      texto: '#1E293B',
+      textoSecundario: '#6B7280',
+      morado: '#405078',
+      borde: '#E5E7EB',
+      decoracion: '#E8E7F5',
+      icono: '#405078',
+    };
+
+const texto = (tamaño: number) => ({
+  fontSize: tamaño * tamañoTexto,
+});
+
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={[styles.container, { backgroundColor: colores.fondo }]}>
       <ScrollView contentContainerStyle={styles.content}>
         <View>
 
@@ -29,12 +66,12 @@ export default function Registro() {
             accessibilityRole="button"
             accessibilityLabel="Regresar al inicio de sesión"
           >
-            <Text style={styles.backText}>← Regresar</Text>
+           <Text style={[styles.backText, texto(16), { color: colores.morado }]}> ← Regresar </Text>
           </Pressable>
 
           {/* encabezado */}
           <View style={styles.header}>
-            <Text style={styles.logo}>IncluJobs</Text>
+           <Text style={[styles.logo, texto(24), { color: colores.texto }]}> IncluJobs </Text> 
 
           <Accesibilidad variant="registro" />
           
@@ -42,32 +79,50 @@ export default function Registro() {
 
           {/* titulo */}
           <View style={styles.titleContainer}>
-            <Text style={styles.title}>Crear Cuenta</Text>
-            <Text style={styles.subtitle}>
+            <Text style={[styles.title, texto(30), { color: colores.texto }]}> Crear Cuenta </Text>
+            <Text style={[styles.subtitle, texto(16), { color: colores.textoSecundario }]}>
               Empieza con lo esencial
             </Text>
           </View>
 
           {/* selector */}
           <View style={styles.selectorContainer}>
-            <Text style={styles.label}>
+            <Text style={[styles.label, texto(15), { color: colores.texto }]}>
               ¿Qué deseas hacer?
             </Text>
 
-            <View style={styles.selector}>
+            <View
+  style={[
+    styles.selector,
+    {
+      backgroundColor: oscuro ? colores.campo : colores.decoracion,
+      borderColor: colores.borde,
+      borderWidth: 1,
+    },
+  ]}
+>
               <Pressable
                 onPress={() => setTipoCuenta('candidato')}
                 style={[
                   styles.option,
                   tipoCuenta === 'candidato' && styles.optionSelected,
+                  tipoCuenta === 'candidato' && { backgroundColor: colores.boton },
                 ]}
               >
-                <Text style={[
-                  styles.optionText,
-                  tipoCuenta === 'candidato' && styles.optionTextSelected,
-                ]}>
-                  Busco empleo
-                </Text>
+                <Text
+  style={[
+    styles.optionText,
+    texto(14),
+    tipoCuenta === 'candidato' && styles.optionTextSelected,
+    {
+      color: tipoCuenta === 'candidato'
+        ? colores.textoBoton
+        : colores.textoSecundario,
+    },
+  ]}
+>
+  Busco empleo
+</Text>
               </Pressable>
 
               <Pressable
@@ -75,24 +130,67 @@ export default function Registro() {
                 style={[
                   styles.option,
                   tipoCuenta === 'empresa' && styles.optionSelected,
+                  tipoCuenta === 'empresa' && { backgroundColor: colores.boton },
                 ]}
               >
-                <Text style={[
-                  styles.optionText,
-                  tipoCuenta === 'empresa' && styles.optionTextSelected,
-                ]}>
-                  Soy empresa
-                </Text>
+                <Text
+  style={[
+    styles.optionText,
+    texto(14),
+    tipoCuenta === 'empresa' && styles.optionTextSelected,
+    {
+      color: tipoCuenta === 'empresa'
+        ? colores.textoBoton
+        : colores.textoSecundario,
+    },
+  ]}
+>
+  Soy empresa
+</Text>
               </Pressable>
             </View>
           </View>
 
           {/* formularios */}
           {tipoCuenta === 'candidato' ? (
-            <RegistroCandidato />
+            <RegistroCandidato 
+            colores={colores}
+            texto={texto}
+            />
           ) : (
-            <RegistroEmpresa />
+            <RegistroEmpresa
+             colores={colores}
+             texto={texto}
+             />
           )}
+
+          <View style={styles.loginContainer}>
+  <Text
+    style={[
+      styles.loginText,
+      texto(14),
+      { color: colores.textoSecundario },
+    ]}
+  >
+    ¿Ya tienes cuenta?
+  </Text>
+
+  <Pressable
+    onPress={() => navigation.navigate('Login')}
+    accessibilityRole="button"
+    accessibilityLabel="Iniciar sesión"
+  >
+    <Text
+      style={[
+        styles.loginLink,
+        texto(14),
+        { color: colores.morado },
+      ]}
+    >
+      Inicia sesión
+    </Text>
+  </Pressable>
+</View>
 
         </View>
       </ScrollView>
@@ -202,5 +300,23 @@ const styles = StyleSheet.create({
   optionTextSelected: {
     color: '#FFFFFF',
   },
+  loginContainer: {
+  flexDirection: 'row',
+  justifyContent: 'center',
+  alignItems: 'center',
+  flexWrap: 'wrap',
+  marginTop: 15,
+  marginBottom: 25,
+},
+
+loginText: {
+  marginRight: 5,
+},
+
+loginLink: {
+  fontWeight: 'bold',
+},
+
+
 });
 
