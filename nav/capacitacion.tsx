@@ -4,6 +4,7 @@ import React, {
   useState,
   useMemo,
   useCallback,
+  useEffect,
 } from 'react';
 
 import {
@@ -18,10 +19,11 @@ import {
   StatusBar,
   Keyboard,
   Alert,
+  ActivityIndicator,
+  Linking,
 } from 'react-native';
 
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Accesibilidad from '../components/Accesibilidad';
 import NavegacionInferior from '../components/NavegacionInferior';
@@ -31,6 +33,8 @@ import {
   useTamañoTexto,
   useAltoContraste,
 } from '../context/AccesibilidadContext';
+
+import { obtenerCursos } from './api';
 
 // --------------------------------------------------
 // TIPOS
@@ -44,6 +48,8 @@ type Curso = {
   categoria: string;
   nivel: string;
   duracion: string;
+  precio: string;
+  enlace: string;
   icono: React.ComponentProps<typeof Ionicons>['name'];
 };
 
@@ -64,44 +70,8 @@ type Palette = {
 };
 
 // --------------------------------------------------
-// DATOS DE DEMOSTRACIÓN
+// CATEGORÍAS
 // --------------------------------------------------
-
-const CURSOS: Curso[] = [
-  {
-    id: '1',
-    titulo: 'Fundamentos de programación en Python',
-    proveedor: 'Microsoft Learn',
-    descripcion:
-      'Aprende los conceptos básicos de programación, variables y operaciones en Python.',
-    categoria: 'Tecnología',
-    nivel: 'Principiante',
-    duracion: '3 h 12 min',
-    icono: 'code-slash-outline',
-  },
-  {
-    id: '2',
-    titulo: 'Habilidades informáticas',
-    proveedor: 'GCFGlobal',
-    descripcion:
-      'Aprende a utilizar computadoras y herramientas digitales.',
-    categoria: 'Tecnología',
-    nivel: 'Principiante',
-    duracion: 'A tu ritmo',
-    icono: 'laptop-outline',
-  },
-  {
-    id: '3',
-    titulo: 'Inglés para el trabajo',
-    proveedor: 'British Council',
-    descripcion:
-      'Desarrolla tus habilidades de comunicación en inglés en entornos profesionales.',
-    categoria: 'Idiomas',
-    nivel: 'Varios niveles',
-    duracion: 'A tu ritmo',
-    icono: 'language-outline',
-  },
-];
 
 const CATEGORIAS = [
   'Todos',
@@ -112,6 +82,53 @@ const CATEGORIAS = [
 ];
 
 // --------------------------------------------------
+// CONVERTIR CATEGORÍAS DE LA API
+// --------------------------------------------------
+
+function obtenerCategoria(categoria: string): string {
+  const categorias: Record<string, string> = {
+    tecnologia: 'Tecnología',
+    idiomas: 'Idiomas',
+    empleabilidad: 'Empleabilidad',
+    administracion: 'Administración',
+  };
+
+  return categorias[categoria?.toLowerCase()] || categoria;
+}
+
+// --------------------------------------------------
+// CONVERTIR ICONOS DE LA API
+// --------------------------------------------------
+
+function obtenerIcono(
+  icono: string
+): Curso['icono'] {
+
+  switch (icono) {
+    case 'bi-code-slash':
+      return 'code-slash-outline';
+
+    case 'bi-laptop':
+      return 'laptop-outline';
+
+    case 'bi-translate':
+      return 'language-outline';
+
+    case 'bi-person-video':
+      return 'person-outline';
+
+    case 'bi-file-earmark-person':
+      return 'document-text-outline';
+
+    case 'bi-file-earmark-spreadsheet':
+      return 'document-outline';
+
+    default:
+      return 'school-outline';
+  }
+}
+
+// --------------------------------------------------
 // TARJETA DE CURSO
 // --------------------------------------------------
 
@@ -119,7 +136,7 @@ interface CourseCardProps {
   curso: Curso;
   colores: Palette;
   escala: number;
-  onAccess: (titulo: string) => void;
+  onAccess: (curso: Curso) => void;
 }
 
 const CourseCard = memo(function CourseCard({
@@ -128,6 +145,7 @@ const CourseCard = memo(function CourseCard({
   escala,
   onAccess,
 }: CourseCardProps) {
+
   return (
     <View
       style={[
@@ -138,6 +156,7 @@ const CourseCard = memo(function CourseCard({
         },
       ]}
     >
+
       {/* IMAGEN DEL CURSO */}
       <View
         style={[
@@ -194,6 +213,7 @@ const CourseCard = memo(function CourseCard({
 
       {/* NIVEL Y DURACIÓN */}
       <View style={styles.courseMetadata}>
+
         <View style={styles.metadataItem}>
           <Ionicons
             name="bar-chart-outline"
@@ -233,8 +253,10 @@ const CourseCard = memo(function CourseCard({
             {curso.duracion}
           </Text>
         </View>
+
       </View>
 
+      {/* PRECIO */}
       <Text
         style={[
           styles.freeText,
@@ -244,7 +266,7 @@ const CourseCard = memo(function CourseCard({
           },
         ]}
       >
-        Gratuito
+        {curso.precio}
       </Text>
 
       {/* ACCESO */}
@@ -256,7 +278,7 @@ const CourseCard = memo(function CourseCard({
             borderColor: colores.borde,
           },
         ]}
-        onPress={() => onAccess(curso.titulo)}
+        onPress={() => onAccess(curso)}
         accessibilityRole="button"
         accessibilityLabel={`Acceder al curso ${curso.titulo}`}
       >
@@ -278,6 +300,7 @@ const CourseCard = memo(function CourseCard({
           color={colores.morado}
         />
       </Pressable>
+
     </View>
   );
 });
@@ -301,6 +324,7 @@ const CategoryButton = memo(function CategoryButton({
   escala,
   onPress,
 }: CategoryProps) {
+
   return (
     <Pressable
       onPress={() => onPress(nombre)}
@@ -338,8 +362,6 @@ const CategoryButton = memo(function CategoryButton({
 // --------------------------------------------------
 
 export default function Capacitacion() {
-
-  const insets = useSafeAreaInsets();
 
   // ACCESIBILIDAD
   const tema = useTemaAccesibilidad();
@@ -386,42 +408,158 @@ export default function Capacitacion() {
     [oscuro, altoContraste]
   );
 
-  // BÚSQUEDA Y CATEGORÍA
+  // --------------------------------------------------
+  // ESTADOS
+  // --------------------------------------------------
+
   const [busqueda, setBusqueda] = useState('');
   const [categoria, setCategoria] = useState('Todos');
+
+  const [cursos, setCursos] = useState<Curso[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [error, setError] = useState('');
+
+  // --------------------------------------------------
+  // CARGAR CURSOS DESDE LA API
+  // --------------------------------------------------
+
+  const cargarCursos = useCallback(async () => {
+
+    try {
+
+      setCargando(true);
+      setError('');
+
+      const respuesta: any = await obtenerCursos();
+
+      if (!Array.isArray(respuesta.datos)) {
+        throw new Error('El servidor no devolvió una lista de cursos válida.');
+      }
+
+      const cursosNormalizados: Curso[] = respuesta.datos.map(
+        (curso: any, index: number) => ({
+
+          id: String(curso.id ?? index + 1),
+
+          titulo: curso.nombre || 'Curso sin título',
+
+          proveedor: curso.proveedor || 'Proveedor no disponible',
+
+          descripcion: curso.descripcion || 'Sin descripción disponible.',
+
+          categoria: obtenerCategoria(curso.categoria || ''),
+
+          nivel: curso.nivel || 'No especificado',
+
+          duracion: curso.duracion || 'A tu ritmo',
+
+          precio: curso.precio || 'Consultar precio',
+
+          enlace: curso.enlace || curso.recurso || '',
+
+          icono: obtenerIcono(curso.icono || ''),
+
+        })
+      );
+
+      setCursos(cursosNormalizados);
+
+    } catch (error: any) {
+
+      console.log('ERROR AL CARGAR CAPACITACIONES:', error);
+
+      setError(
+        error?.message || 'No fue posible cargar las capacitaciones.'
+      );
+
+    } finally {
+
+      setCargando(false);
+
+    }
+
+  }, []);
+
+  // CARGAR AL ENTRAR A LA PANTALLA
+  useEffect(() => {
+
+    cargarCursos();
+
+  }, [cargarCursos]);
+
+  // --------------------------------------------------
+  // SELECCIONAR CATEGORÍA
+  // --------------------------------------------------
 
   const seleccionarCategoria = useCallback((valor: string) => {
     setCategoria(valor);
   }, []);
 
+  // --------------------------------------------------
   // FILTRAR CURSOS
+  // --------------------------------------------------
+
   const cursosFiltrados = useMemo(() => {
+
     const termino = busqueda.trim().toLowerCase();
 
-    return CURSOS.filter(curso => {
+    return cursos.filter(curso => {
+
       const coincideCategoria =
         categoria === 'Todos' ||
         curso.categoria === categoria;
 
       const coincideBusqueda =
         !termino ||
-        `${curso.titulo} ${curso.proveedor} ${curso.descripcion}`
+        `${curso.titulo} ${curso.proveedor} ${curso.descripcion} ${curso.categoria}`
           .toLowerCase()
           .includes(termino);
 
       return coincideCategoria && coincideBusqueda;
-    });
-  }, [busqueda, categoria]);
 
+    });
+
+  }, [cursos, busqueda, categoria]);
+
+  // --------------------------------------------------
   // ACCEDER A UN CURSO
-  const accederCurso = useCallback((titulo: string) => {
-    Alert.alert(
-      'Acceder al curso',
-      `${titulo}\n\nEsta es una demostración. La apertura de cursos se integrará posteriormente.`
-    );
+  // --------------------------------------------------
+
+  const accederCurso = useCallback(async (curso: Curso) => {
+
+    try {
+
+      if (
+        !curso.enlace ||
+        !curso.enlace.startsWith('https://')
+      ) {
+        Alert.alert(
+          'Enlace no disponible',
+          'Este curso todavía no tiene un enlace válido.'
+        );
+
+        return;
+      }
+
+      await Linking.openURL(curso.enlace);
+
+    } catch (error) {
+
+      console.log('ERROR AL ABRIR CURSO:', error);
+
+      Alert.alert(
+        'No se pudo abrir el curso',
+        'Intenta nuevamente más tarde.'
+      );
+
+    }
+
   }, []);
 
+  // --------------------------------------------------
   // BUSCAR
+  // --------------------------------------------------
+
   const buscar = useCallback(() => {
     Keyboard.dismiss();
   }, []);
@@ -431,6 +569,7 @@ export default function Capacitacion() {
   // --------------------------------------------------
 
   const encabezadoLista = (
+
     <View>
 
       {/* TARJETA PRINCIPAL */}
@@ -443,6 +582,7 @@ export default function Capacitacion() {
           },
         ]}
       >
+
         <View style={styles.heroIcon}>
           <Ionicons
             name="school-outline"
@@ -485,6 +625,7 @@ export default function Capacitacion() {
             },
           ]}
         >
+
           <Ionicons
             name="search-outline"
             size={22}
@@ -507,6 +648,7 @@ export default function Capacitacion() {
             onSubmitEditing={buscar}
             accessibilityLabel="Buscar cursos"
           />
+
         </View>
 
         <Pressable
@@ -517,6 +659,7 @@ export default function Capacitacion() {
           onPress={buscar}
           accessibilityRole="button"
         >
+
           <Ionicons
             name="search-outline"
             size={19}
@@ -534,11 +677,14 @@ export default function Capacitacion() {
           >
             Buscar cursos
           </Text>
+
         </Pressable>
+
       </View>
 
       {/* EXPLORAR */}
       <View style={styles.exploreHeader}>
+
         <Text
           style={[
             styles.sectionTitle,
@@ -562,6 +708,7 @@ export default function Capacitacion() {
         >
           Encuentra cursos de acuerdo con tus intereses.
         </Text>
+
       </View>
 
       {/* CATEGORÍAS */}
@@ -570,7 +717,9 @@ export default function Capacitacion() {
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={styles.categoryList}
       >
+
         {CATEGORIAS.map(item => (
+
           <CategoryButton
             key={item}
             nombre={item}
@@ -579,7 +728,9 @@ export default function Capacitacion() {
             escala={escala}
             onPress={seleccionarCategoria}
           />
+
         ))}
+
       </ScrollView>
 
       {/* CONTADOR */}
@@ -592,10 +743,13 @@ export default function Capacitacion() {
           },
         ]}
       >
-        {cursosFiltrados.length === 1
-          ? '1 capacitación disponible'
-          : `${cursosFiltrados.length} capacitaciones disponibles`}
+        {cargando
+          ? 'Cargando capacitaciones...'
+          : cursosFiltrados.length === 1
+            ? '1 capacitación disponible'
+            : `${cursosFiltrados.length} capacitaciones disponibles`}
       </Text>
+
     </View>
   );
 
@@ -604,7 +758,9 @@ export default function Capacitacion() {
   // --------------------------------------------------
 
   const contenidoVacio = (
+
     <View style={styles.emptyContainer}>
+
       <Ionicons
         name="search-outline"
         size={45}
@@ -634,6 +790,95 @@ export default function Capacitacion() {
       >
         Prueba con otra búsqueda o selecciona una categoría diferente.
       </Text>
+
+    </View>
+  );
+
+  // --------------------------------------------------
+  // CARGANDO
+  // --------------------------------------------------
+
+  const contenidoCargando = (
+
+    <View style={styles.emptyContainer}>
+
+      <ActivityIndicator
+        size="large"
+        color={colores.morado}
+      />
+
+      <Text
+        style={[
+          styles.emptyDescription,
+          {
+            color: colores.secundario,
+            fontSize: 14 * escala,
+          },
+        ]}
+      >
+        Cargando capacitaciones...
+      </Text>
+
+    </View>
+  );
+
+  // --------------------------------------------------
+  // ERROR
+  // --------------------------------------------------
+
+  const contenidoError = (
+
+    <View style={styles.emptyContainer}>
+
+      <Ionicons
+        name="cloud-offline-outline"
+        size={45}
+        color={colores.secundario}
+      />
+
+      <Text
+        style={[
+          styles.emptyTitle,
+          {
+            color: colores.texto,
+            fontSize: 17 * escala,
+          },
+        ]}
+      >
+        No pudimos cargar los cursos
+      </Text>
+
+      <Text
+        style={[
+          styles.emptyDescription,
+          {
+            color: colores.secundario,
+            fontSize: 13 * escala,
+          },
+        ]}
+      >
+        {error}
+      </Text>
+
+      <Pressable
+        style={[
+          styles.retryButton,
+          { backgroundColor: colores.morado },
+        ]}
+        onPress={cargarCursos}
+        accessibilityRole="button"
+      >
+        <Text
+          style={{
+            color: colores.seleccionado,
+            fontWeight: '800',
+            fontSize: 14 * escala,
+          }}
+        >
+          Reintentar
+        </Text>
+      </Pressable>
+
     </View>
   );
 
@@ -642,6 +887,7 @@ export default function Capacitacion() {
   // --------------------------------------------------
 
   return (
+
     <SafeAreaView
       style={[
         styles.safeArea,
@@ -711,16 +957,25 @@ export default function Capacitacion() {
           keyExtractor={item => item.id}
 
           renderItem={({ item }) => (
+
             <CourseCard
               curso={item}
               colores={colores}
               escala={escala}
               onAccess={accederCurso}
             />
+
           )}
 
           ListHeaderComponent={encabezadoLista}
-          ListEmptyComponent={contenidoVacio}
+
+          ListEmptyComponent={
+            cargando
+              ? contenidoCargando
+              : error
+                ? contenidoError
+                : contenidoVacio
+          }
 
           contentContainerStyle={[
             styles.listContent,
@@ -745,7 +1000,9 @@ export default function Capacitacion() {
         />
 
       </View>
+
     </SafeAreaView>
+
   );
 }
 
@@ -1016,5 +1273,14 @@ const styles = StyleSheet.create({
     marginTop: 6,
   },
 
-});
+  // REINTENTAR
+  retryButton: {
+    minHeight: 45,
+    paddingHorizontal: 25,
+    borderRadius: 13,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 18,
+  },
 
+});

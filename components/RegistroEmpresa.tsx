@@ -10,6 +10,8 @@ import {
 } from 'react-native';
 
 import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { registrarEmpresa } from '../nav/api';
+import { pick, types } from '@react-native-documents/picker';
 
 type ColoresRegistro = {
   tarjeta: string;
@@ -31,7 +33,6 @@ type Props = {
 type ErroresEmpresa = {
   nombreEmpresa: boolean;
   rfc: boolean;
-  nombreContacto: boolean;
   correo: boolean;
   telefono: boolean;
   calle: boolean;
@@ -50,9 +51,10 @@ export default function RegistroEmpresa({ colores, texto }: Props) {
   // Datos de la empresa
   const [nombreEmpresa, setNombreEmpresa] = React.useState('');
   const [rfc, setRfc] = React.useState('');
-  const [nombreContacto, setNombreContacto] = React.useState('');
   const [correo, setCorreo] = React.useState('');
   const [telefono, setTelefono] = React.useState('');
+  const [descripcion, setDescripcion] = React.useState('');
+  const [documentacion, setDocumentacion] = React.useState<any>(null);
 
   // Dirección
   const [calle, setCalle] = React.useState('');
@@ -76,7 +78,6 @@ export default function RegistroEmpresa({ colores, texto }: Props) {
   const [errores, setErrores] = React.useState<ErroresEmpresa>({
     nombreEmpresa: false,
     rfc: false,
-    nombreContacto: false,
     correo: false,
     telefono: false,
     calle: false,
@@ -89,6 +90,25 @@ export default function RegistroEmpresa({ colores, texto }: Props) {
     password: false,
     confirmarPassword: false,
   });
+
+  // Seleccionar documentación PDF
+  const seleccionarDocumento = async () => {
+    try {
+      const resultado = await pick({
+        type: [types.pdf],
+      });
+
+      setDocumentacion(resultado[0]);
+
+    } catch (error: any) {
+      if (error?.code !== 'OPERATION_CANCELED') {
+        Alert.alert(
+          'Error',
+          'No se pudo seleccionar el documento.'
+        );
+      }
+    }
+  };
 
   // Actualizar campos y quitar errores al escribir
   const actualizarCampo = (
@@ -107,12 +127,11 @@ export default function RegistroEmpresa({ colores, texto }: Props) {
   };
 
   // Validar formulario
-  const validarFormulario = () => {
+  const validarFormulario = async () => {
 
     const nuevosErrores: ErroresEmpresa = {
       nombreEmpresa: !nombreEmpresa.trim(),
       rfc: !rfc.trim(),
-      nombreContacto: !nombreContacto.trim(),
       correo: !correo.trim(),
       telefono: !telefono.trim(),
       calle: !calle.trim(),
@@ -134,6 +153,24 @@ export default function RegistroEmpresa({ colores, texto }: Props) {
       Alert.alert(
         'Campos incompletos',
         'Por favor, revisa los campos marcados en rojo.'
+      );
+      return;
+    }
+
+    // Validar descripción
+    if (!descripcion.trim()) {
+      Alert.alert(
+        'Descripción requerida',
+        'Agrega una descripción de tu empresa.'
+      );
+      return;
+    }
+
+    // Validar documentación
+    if (!documentacion) {
+      Alert.alert(
+        'Documentación requerida',
+        'Adjunta la documentación de tu empresa en formato PDF.'
       );
       return;
     }
@@ -193,10 +230,73 @@ export default function RegistroEmpresa({ colores, texto }: Props) {
       return;
     }
 
-    Alert.alert(
-      'Datos correctos',
-      'El formulario está completo. La solicitud todavía requiere conectar el backend y la autorización administrativa.'
-    );
+    // Construir dirección completa
+    const direccion = [
+      calle,
+      numeroExterior,
+      numeroInterior ? `Int. ${numeroInterior}` : '',
+      colonia,
+      `C.P. ${codigoPostal}`,
+      ciudad,
+      municipio,
+      estado,
+    ]
+      .filter(Boolean)
+      .join(', ');
+
+    // Preparar datos para el backend
+    const formulario = new FormData();
+
+    console.log('Datos enviados:', {
+  nombreEmpresa,
+  razonSocial: nombreEmpresa,
+  descripcion,
+  rfc,
+  correo,
+  telefono,
+  direccion,
+  tienePassword: password.length > 0,
+  documento: {
+    nombre: documentacion?.name,
+    tipo: documentacion?.type,
+    uri: documentacion?.uri,
+  },
+});
+
+    formulario.append('nombreEmpresa', nombreEmpresa.trim());
+    formulario.append('razonSocial', nombreEmpresa.trim());
+    formulario.append('descripcion', descripcion.trim());
+    formulario.append('rfc', rfc.trim());
+    formulario.append('correo', correo.trim());
+    formulario.append('telefono', telefono.trim());
+    formulario.append('direccion', direccion);
+    formulario.append('password', password);
+
+    // Adjuntar documentación PDF
+    formulario.append('documentacion', {
+  uri: documentacion.uri,
+  name: documentacion.name || 'documentacion.pdf',
+  type: 'application/pdf',
+} as any);
+
+    // Enviar registro
+    try {
+      const respuesta = await registrarEmpresa(formulario);
+
+      Alert.alert(
+        'Solicitud enviada',
+        respuesta.mensaje ||
+        'Tu solicitud fue enviada correctamente. Está pendiente de autorización administrativa.'
+      );
+
+    } catch (error) {
+      Alert.alert(
+        'Error de registro',
+        error instanceof Error
+          ? error.message
+          : 'No se pudo enviar la solicitud. Inténtalo nuevamente.'
+      );
+    }
   };
 
   return (
@@ -278,36 +378,61 @@ export default function RegistroEmpresa({ colores, texto }: Props) {
         />
       </View>
 
-      {/* Persona responsable */}
+      {/* Descripción */}
       <Text style={[styles.label, texto(15), { color: colores.texto }]}>
-        Nombre de la persona responsable
+        Descripción de la empresa
       </Text>
 
-      <View style={[
-        styles.inputContainer,
-        {
-          backgroundColor: colores.campo,
-          borderColor: errores.nombreContacto ? '#D32F2F' : colores.borde,
-        },
-      ]}>
+      <TextInput
+        style={[
+          styles.descriptionInput,
+          texto(15),
+          {
+            backgroundColor: colores.campo,
+            borderColor: colores.borde,
+            color: colores.texto,
+          },
+        ]}
+        placeholder="Describe brevemente a qué se dedica tu empresa"
+        placeholderTextColor={colores.textoSecundario}
+        value={descripcion}
+        onChangeText={setDescripcion}
+        multiline
+        numberOfLines={4}
+        textAlignVertical="top"
+      />
+
+      {/* Documentación */}
+      <Text style={[styles.label, texto(15), { color: colores.texto }]}>
+        Documentación de la empresa (PDF)
+      </Text>
+
+      <Pressable
+        style={[
+          styles.documentButton,
+          {
+            backgroundColor: colores.campo,
+            borderColor: colores.borde,
+          },
+        ]}
+        onPress={seleccionarDocumento}
+        accessibilityRole="button"
+        accessibilityLabel="Seleccionar documentación PDF"
+      >
         <Ionicons
-          name="person-outline"
-          size={20}
-          color={errores.nombreContacto ? '#D32F2F' : colores.icono}
+          name="document-attach-outline"
+          size={22}
+          color={colores.icono}
           style={{ marginRight: 10 }}
         />
 
-        <TextInput
-          style={[styles.inputWithIcon, texto(15), { color: colores.texto }]}
-          placeholder="Nombre completo del responsable"
-          placeholderTextColor={colores.textoSecundario}
-          value={nombreContacto}
-          onChangeText={valor =>
-            actualizarCampo('nombreContacto', valor, setNombreContacto)
-          }
-          autoCapitalize="words"
-        />
-      </View>
+        <Text
+          style={[styles.documentText, texto(14), { color: colores.texto }]}
+          numberOfLines={2}
+        >
+          {documentacion?.name || 'Seleccionar documento PDF'}
+        </Text>
+      </Pressable>
 
       {/* Correo */}
       <Text style={[styles.label, texto(15), { color: colores.texto }]}>
@@ -806,6 +931,29 @@ const styles = StyleSheet.create({
     flex: 1,
     height: '100%',
     paddingVertical: 0,
+  },
+
+  descriptionInput: {
+    minHeight: 110,
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 15,
+    marginBottom: 18,
+  },
+
+  documentButton: {
+    minHeight: 52,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderRadius: 12,
+    paddingHorizontal: 15,
+    paddingVertical: 12,
+    marginBottom: 18,
+  },
+
+  documentText: {
+    flex: 1,
   },
 
   sectionDivider: {

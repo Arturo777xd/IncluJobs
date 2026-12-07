@@ -9,6 +9,7 @@ import {
   Alert,
 } from 'react-native';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { registrarCandidato } from '../nav/api';
 
 type ColoresRegistro = {
   tarjeta: string;
@@ -28,6 +29,7 @@ type Props = {
 export default function RegistroCandidato({ colores, texto }: Props) {
   const [verPassword, setVerPassword] = React.useState(false);
   const [verConfirmarPassword, setVerConfirmarPassword] = React.useState(false);
+  const [enviando, setEnviando] = React.useState(false);
   // Datos del candidato
   const [nombre, setNombre] = React.useState('');
   const [apellidos, setApellidos] = React.useState('');
@@ -45,7 +47,7 @@ export default function RegistroCandidato({ colores, texto }: Props) {
   confirmarPassword: false,
 });
 
-  const validarFormulario = () => {
+  const validarFormulario = async () => {
   const nuevosErrores = {
     nombre: !nombre.trim(),
     apellidos: !apellidos.trim(),
@@ -57,9 +59,7 @@ export default function RegistroCandidato({ colores, texto }: Props) {
 
   setErrores(nuevosErrores);
 
-  const hayCamposVacios = Object.values(nuevosErrores).some(Boolean);
-
-  if (hayCamposVacios) {
+  if (Object.values(nuevosErrores).some(Boolean)) {
     Alert.alert(
       'Campos incompletos',
       'Por favor, revisa los campos marcados en rojo.'
@@ -95,10 +95,47 @@ export default function RegistroCandidato({ colores, texto }: Props) {
     return;
   }
 
-  Alert.alert(
-    'Datos correctos',
-    'El formulario pasó las validaciones.'
-  );
+  try {
+    setEnviando(true);
+
+    await registrarCandidato(
+      nombre,
+      apellidos,
+      correo,
+      telefono,
+      password
+    );
+
+    Alert.alert(
+      '¡Cuenta creada!',
+      'Tu registro se realizó correctamente. Ya puedes iniciar sesión.'
+    );
+
+    setNombre('');
+    setApellidos('');
+    setCorreo('');
+    setTelefono('');
+    setPassword('');
+    setConfirmarPassword('');
+    setErrores({
+      nombre: false,
+      apellidos: false,
+      correo: false,
+      telefono: false,
+      password: false,
+      confirmarPassword: false,
+    });
+
+  } catch (error: unknown) {
+    Alert.alert(
+      'No se pudo crear la cuenta',
+      error instanceof Error
+        ? error.message
+        : 'Ocurrió un problema al conectar con el servidor.'
+    );
+  } finally {
+    setEnviando(false);
+  }
 };
 
   return (
@@ -398,15 +435,19 @@ export default function RegistroCandidato({ colores, texto }: Props) {
 </View>
 
 
-      <Pressable
-  style={styles.createButton}
+     <Pressable
+  style={[
+    styles.createButton,
+    { opacity: enviando ? 0.6 : 1 },
+  ]}
   onPress={validarFormulario}
+  disabled={enviando}
   accessibilityRole="button"
 >
   <Text style={[styles.createButtonText, texto(16)]}>
-    Crear cuenta
+    {enviando ? 'Creando cuenta...' : 'Crear cuenta'}
   </Text>
-</Pressable>
+</Pressable> 
     </View>
   );
 }

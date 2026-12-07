@@ -16,22 +16,28 @@ import {
   StatusBar,
   Alert,
 } from 'react-native';
-import { NavigationProp, useNavigation } from '@react-navigation/native';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import Accesibilidad from '../components/Accesibilidad';
 import {
   useTemaAccesibilidad,
   useTamañoTexto,
 } from '../context/AccesibilidadContext';
 import { Ionicons } from '@react-native-vector-icons/ionicons';
+import { iniciarSesion, consultarSesion } from './api';
+import { guardarToken } from './sesion';
 
 type RootStackParamList = {
+  Login: undefined;
   Registro: undefined;
   RecuperarPassword: undefined;
-  Inicio: undefined;
+  Principal: undefined;
+  Empresa: undefined;
+  Admin: undefined;
 };
 
 export default function Login() {
-  const navigation = useNavigation<NavigationProp<RootStackParamList>>();
+  const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
  
   const tema = useTemaAccesibilidad();
 const tamañoTexto = useTamañoTexto();
@@ -86,30 +92,65 @@ const texto = useCallback(
   const [mensajeExito, setMensajeExito] = useState('');
 
   // valida los datos antes de entrar
- /* const validarYEntrar = () => {
-    setErrorCorreo('');
-    setErrorPassword('');
-    setMensajeExito('');
+const validarYEntrar = useCallback(async () => {
+  setErrorCorreo('');
+  setErrorPassword('');
+  setMensajeExito('');
 
-    let todoBien = true;
+  if (!correo.trim()) {
+    setErrorCorreo('Escribe tu correo electrónico.');
+    return;
+  }
 
-    if (!correo.trim() || !correo.includes('@') || !correo.includes('.')) {
-      setErrorCorreo('Escribe un correo electrónico válido.');
-      todoBien = false;
-    }
+  if (!correo.includes('@') || !correo.includes('.')) {
+    setErrorCorreo('Escribe un correo electrónico válido.');
+    return;
+  }
 
-    if (password.length < 8) {
-      setErrorPassword('Tu contraseña debe tener al menos 8 caracteres.');
-      todoBien = false;
-    }
+  if (!password) {
+    setErrorPassword('Escribe tu contraseña.');
+    return;
+  }
 
-    if (!todoBien) return;
+  if (password.length < 8) {
+    setErrorPassword('Correo o contraseña incorrectos.');
+    return;
+  }
 
-navigation.navigate('Inicio');
-  }; */
-  const validarYEntrar = useCallback(() => {
-  navigation.navigate('Inicio');
-}, [navigation]);
+  try {
+  const sesion: any = await iniciarSesion(correo, password);
+
+  if (!sesion.token) {
+    throw new Error('No se recibió una sesión válida.');
+  }
+
+  const usuario: any = await consultarSesion(sesion.token);
+
+  console.log(
+    'RESPUESTA DE SESIÓN:',
+    JSON.stringify(usuario, null, 2)
+  );
+
+  // Guardar el token de forma segura
+  await guardarToken(sesion.token);
+
+  // Identificar el rol
+  const rol = usuario.usuario.rol;
+
+  if (rol === 'admin') {
+    navigation.replace('Admin');
+  } else if (rol === 'empresa') {
+    navigation.replace('Empresa');
+  } else {
+    navigation.replace('Principal');
+  }
+
+} catch (error: any) {
+  setErrorCorreo(' ');
+  setErrorPassword('Correo o contraseña incorrectos.');
+}
+}, [correo, password, navigation]);
+
 
 
 

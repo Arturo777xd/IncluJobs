@@ -1,9 +1,9 @@
-
 import React, {
   memo,
   useState,
   useMemo,
   useCallback,
+  useEffect,
 } from 'react';
 
 import {
@@ -27,11 +27,26 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Accesibilidad from '../components/Accesibilidad';
 import NavegacionInferior from '../components/NavegacionInferior';
 
+import { obtenerToken } from './sesion';
+import {
+  obtenerPerfil,
+  actualizarPerfil,
+  subirArchivoPerfil,
+  eliminarArchivoPerfil,
+} from './api';
+
 import {
   useTemaAccesibilidad,
   useTamañoTexto,
   useAltoContraste,
 } from '../context/AccesibilidadContext';
+
+import {
+  pick,
+  types,
+  isErrorWithCode,
+  errorCodes,
+} from '@react-native-documents/picker';
 
 // --------------------------------------------------
 // TIPOS
@@ -76,6 +91,28 @@ type Entry = {
 type EntryKind = 'experience' | 'education' | 'language';
 
 type IconName = React.ComponentProps<typeof Ionicons>['name'];
+
+type CurriculumFile = {
+  uri: string;
+  name: string;
+  type: string;
+  size: number | null;
+};
+
+// Respaldo de la última versión guardada del perfil
+type ProfileSnapshot = {
+  datos: ProfileData;
+  contactos: string[];
+  tecnicas: string[];
+  personales: string[];
+  idiomas: Entry[];
+  experiencias: Entry[];
+  educacion: Entry[];
+  tiposAccesibilidad: string[];
+  adaptaciones: string[];
+  compartirAdaptaciones: boolean;
+  curriculumGuardado: string | null;
+};
 
 // --------------------------------------------------
 // OPCIONES
@@ -445,6 +482,17 @@ const BottomTab = memo(function BottomTab({
 // --------------------------------------------------
 
 export default function Perfil() {
+  const [curriculumGuardado, setCurriculumGuardado] =
+    useState<string | null>(null);
+
+  const [curriculumSeleccionado, setCurriculumSeleccionado] =
+    useState<CurriculumFile | null>(null);
+
+  const [eliminarCurriculum, setEliminarCurriculum] = useState(false);
+
+  // RESPALDO DE LOS ÚLTIMOS DATOS GUARDADOS
+  const [respaldo, setRespaldo] = useState<ProfileSnapshot | null>(null);
+
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
 
@@ -506,16 +554,6 @@ export default function Perfil() {
     resumen: '',
   });
 
-  const actualizarCampo = useCallback(
-    (name: FieldName, value: string) => {
-      setDatos(actual => ({
-        ...actual,
-        [name]: value,
-      }));
-    },
-    []
-  );
-
   // CANALES Y HABILIDADES
   const [contactos, setContactos] = useState<string[]>([]);
   const [tecnicas, setTecnicas] = useState<string[]>([]);
@@ -536,6 +574,121 @@ export default function Perfil() {
   const [entryMain, setEntryMain] = useState('');
   const [entrySecondary, setEntrySecondary] = useState('');
   const [entryPeriod, setEntryPeriod] = useState('');
+
+  // CARGAR PERFIL
+  useEffect(() => {
+    const cargarPerfil = async () => {
+      try {
+        const token = await obtenerToken();
+
+        if (!token) {
+          console.log('No hay una sesión guardada.');
+          return;
+        }
+
+        const respuesta = await obtenerPerfil(token);
+        const perfil = respuesta.datos ?? {};
+        const cuenta = respuesta.cuenta ?? {};
+
+        const datosIniciales: ProfileData = {
+          nombre: perfil.fullName ?? cuenta.nombre ?? '',
+          correo: perfil.email ?? cuenta.correo ?? '',
+          telefono: perfil.phone ?? perfil.telefono ?? '',
+          ciudad: perfil.city ?? '',
+          estado: perfil.state ?? '',
+          codigoPostal: perfil.postalCode ?? '',
+          titular: perfil.professionalHeadline ?? '',
+          resumen: perfil.professionalSummary ?? '',
+        };
+
+        const contactosIniciales = perfil.contactMethods ?? [];
+        const tecnicasIniciales = perfil.skills ?? [];
+        const personalesIniciales = perfil.habilidadesPersonalizadas ?? [];
+
+        const tiposIniciales = perfil.disabilityTypes ?? [];
+        const adaptacionesIniciales = perfil.adaptaciones ?? [];
+
+        const compartirInicial =
+          (perfil.disabilityVisibility ?? []).includes('Compartir');
+
+        const idiomasIniciales: Entry[] =
+          (perfil.idiomas ?? []).map((item: any, index: number) => ({
+            id: String(index),
+            titulo: item.language ?? '',
+            subtitulo: item.level ?? '',
+            periodo: '',
+          }));
+
+        const experienciasIniciales: Entry[] =
+          (perfil.experiencia ?? []).map((item: any, index: number) => ({
+            id: String(index),
+            titulo: item.position ?? '',
+            subtitulo: item.organization ?? '',
+            periodo: [item.start, item.end].filter(Boolean).join(' - '),
+          }));
+
+        const educacionInicial: Entry[] =
+          (perfil.educacion ?? []).map((item: any, index: number) => ({
+            id: String(index),
+            titulo: item.program ?? '',
+            subtitulo: item.institution ?? '',
+            periodo: [item.start, item.end].filter(Boolean).join(' - '),
+          }));
+
+        const curriculumInicial =
+          respuesta.archivos?.curriculum ?? null;
+
+        setDatos(datosIniciales);
+        setContactos(contactosIniciales);
+        setTecnicas(tecnicasIniciales);
+        setPersonales(personalesIniciales);
+
+        setTiposAccesibilidad(tiposIniciales);
+        setAdaptaciones(adaptacionesIniciales);
+        setCompartirAdaptaciones(compartirInicial);
+
+        setIdiomas(idiomasIniciales);
+        setExperiencias(experienciasIniciales);
+        setEducacion(educacionInicial);
+
+        setCurriculumGuardado(curriculumInicial);
+        setCurriculumSeleccionado(null);
+        setEliminarCurriculum(false);
+
+        // Guardar una copia de los datos originales
+        setRespaldo({
+          datos: { ...datosIniciales },
+          contactos: [...contactosIniciales],
+          tecnicas: [...tecnicasIniciales],
+          personales: [...personalesIniciales],
+          idiomas: idiomasIniciales.map(item => ({ ...item })),
+          experiencias: experienciasIniciales.map(item => ({ ...item })),
+          educacion: educacionInicial.map(item => ({ ...item })),
+          tiposAccesibilidad: [...tiposIniciales],
+          adaptaciones: [...adaptacionesIniciales],
+          compartirAdaptaciones: compartirInicial,
+          curriculumGuardado: curriculumInicial,
+        });
+
+        console.log('Perfil completo cargado.');
+      } catch (error) {
+        console.log('Error al cargar el perfil:', error);
+      }
+    };
+
+    cargarPerfil();
+  }, []);
+
+  // ACTUALIZAR CAMPOS
+  const actualizarCampo = useCallback(
+    (name: FieldName, value: string) => {
+      setDatos(actual => ({
+        ...actual,
+        [name]: value,
+      }));
+    },
+    []
+  );
 
   // ALTERNAR OPCIONES
   const toggleContact = useCallback((value: string) => {
@@ -652,18 +805,272 @@ export default function Perfil() {
     );
   };
 
-  const elegirCurriculum = () => {
+  // SELECCIONAR CURRÍCULUM
+  const elegirCurriculum = async () => {
+    try {
+      const [archivo] = await pick({
+        type: [types.pdf],
+        allowMultiSelection: false,
+      });
+
+      if (!archivo) return;
+
+      // Validar formato PDF
+      if (
+        archivo.hasRequestedType === false ||
+        !archivo.name ||
+        !archivo.name.toLowerCase().endsWith('.pdf')
+      ) {
+        Alert.alert(
+          'Archivo no válido',
+          'Selecciona un documento en formato PDF.'
+        );
+        return;
+      }
+
+      // Validar tamaño máximo de 10 MB
+      if (
+        archivo.size !== null &&
+        archivo.size > 10 * 1024 * 1024
+      ) {
+        Alert.alert(
+          'Archivo demasiado grande',
+          'El currículum no debe superar los 10 MB.'
+        );
+        return;
+      }
+
+      // Guardar temporalmente el archivo seleccionado
+      setCurriculumSeleccionado({
+        uri: archivo.uri,
+        name: archivo.name,
+        type: archivo.type ?? 'application/pdf',
+        size: archivo.size,
+      });
+
+      setEliminarCurriculum(false);
+
+      Alert.alert(
+        'PDF seleccionado',
+        'Tu currículum está listo para guardarse.'
+      );
+
+    } catch (error) {
+      if (
+        isErrorWithCode(error) &&
+        error.code === errorCodes.OPERATION_CANCELED
+      ) {
+        return;
+      }
+
+      Alert.alert(
+        'Error',
+        'No se pudo seleccionar el currículum.'
+      );
+
+      console.log('Error al seleccionar PDF:', error);
+    }
+  };
+
+  // DESCARTAR CAMBIOS Y RESTAURAR RESPALDO
+  const descartarCambios = () => {
+    if (!respaldo) return;
+
+    setDatos({ ...respaldo.datos });
+
+    setContactos([...respaldo.contactos]);
+    setTecnicas([...respaldo.tecnicas]);
+    setPersonales([...respaldo.personales]);
+
+    setIdiomas(respaldo.idiomas.map(item => ({ ...item })));
+    setExperiencias(respaldo.experiencias.map(item => ({ ...item })));
+    setEducacion(respaldo.educacion.map(item => ({ ...item })));
+
+    setTiposAccesibilidad([...respaldo.tiposAccesibilidad]);
+    setAdaptaciones([...respaldo.adaptaciones]);
+    setCompartirAdaptaciones(respaldo.compartirAdaptaciones);
+
+    setCurriculumGuardado(respaldo.curriculumGuardado);
+    setCurriculumSeleccionado(null);
+    setEliminarCurriculum(false);
+
+    setEntryKind(null);
+    setEntryMain('');
+    setEntrySecondary('');
+    setEntryPeriod('');
+
     Alert.alert(
-      'Currículum',
-      'El selector de archivos PDF se integrará posteriormente.'
+      'Cambios descartados',
+      'Tu perfil volvió a tener la información de la última vez que lo guardaste.'
     );
   };
 
-  const guardarPerfil = () => {
+  // CONFIRMAR GUARDADO
+  const confirmarGuardarPerfil = () => {
+    if (!respaldo) {
+      Alert.alert(
+        'Perfil no disponible',
+        'Espera a que termine de cargar tu información antes de guardar.'
+      );
+      return;
+    }
+
     Alert.alert(
-      'Perfil actualizado',
-      'Los cambios se mantienen durante esta sesión de demostración. La conexión con el backend se realizará posteriormente.'
+      'Confirmar cambios',
+      eliminarCurriculum
+        ? '¿Estás seguro de que deseas guardar los cambios y eliminar tu currículum? Si cancelas, se descartarán las modificaciones.'
+        : '¿Estás seguro de que deseas guardar los cambios de tu perfil? Si cancelas, se descartarán las modificaciones.',
+      [
+        {
+          text: 'Cancelar',
+          style: 'cancel',
+          onPress: descartarCambios,
+        },
+        {
+          text: 'Sí, guardar',
+          onPress: () => guardarPerfil(),
+        },
+      ]
     );
+  };
+
+  // GUARDAR PERFIL
+  const guardarPerfil = async () => {
+    try {
+      const token = await obtenerToken();
+
+      if (!token) {
+        Alert.alert('Sesión no encontrada', 'Inicia sesión nuevamente.');
+        return;
+      }
+
+      // Separa periodos como "2024 - 2026"
+      const separarPeriodo = (periodo: string) => {
+        const partes = periodo.split(/\s*-\s*/);
+
+        return {
+          start: partes[0] ?? '',
+          end: partes[1] ?? '',
+        };
+      };
+
+      const datosAPI = {
+        // Datos personales
+        fullName: datos.nombre.trim(),
+        phone: datos.telefono.trim(),
+        city: datos.ciudad.trim(),
+        state: datos.estado.trim(),
+        postalCode: datos.codigoPostal.trim(),
+        professionalHeadline: datos.titular.trim(),
+        professionalSummary: datos.resumen.trim(),
+
+        // Contacto
+        contactMethods: contactos,
+
+        // Habilidades
+        skills: tecnicas,
+        habilidadesPersonalizadas: personales,
+
+        // Idiomas
+        idiomas: idiomas.map(item => ({
+          language: item.titulo,
+          level: item.subtitulo,
+        })),
+
+        // Experiencia
+        experiencia: experiencias.map(item => ({
+          position: item.titulo,
+          organization: item.subtitulo,
+          type: '',
+          ...separarPeriodo(item.periodo),
+          achievements: '',
+        })),
+
+        // Educación
+        educacion: educacion.map(item => ({
+          program: item.titulo,
+          institution: item.subtitulo,
+          ...separarPeriodo(item.periodo),
+          details: '',
+        })),
+
+        // Accesibilidad
+        disabilityTypes: tiposAccesibilidad,
+        adaptaciones: adaptaciones,
+        disabilityVisibility: compartirAdaptaciones
+          ? ['Compartir']
+          : [],
+      };
+
+      // Primero guardar los datos del perfil
+      await actualizarPerfil(token, datosAPI);
+
+      // Crear respaldo con los datos que ya se guardaron
+      // Si falla la operación del PDF, estos datos seguirán guardados.
+      const respaldoActual: ProfileSnapshot = {
+        datos: { ...datos },
+        contactos: [...contactos],
+        tecnicas: [...tecnicas],
+        personales: [...personales],
+        idiomas: idiomas.map(item => ({ ...item })),
+        experiencias: experiencias.map(item => ({ ...item })),
+        educacion: educacion.map(item => ({ ...item })),
+        tiposAccesibilidad: [...tiposAccesibilidad],
+        adaptaciones: [...adaptaciones],
+        compartirAdaptaciones,
+        curriculumGuardado,
+      };
+
+      setRespaldo(respaldoActual);
+
+      // Subir o eliminar currículum si corresponde
+      try {
+        if (curriculumSeleccionado) {
+          await subirArchivoPerfil(token, curriculumSeleccionado);
+
+          setCurriculumGuardado(curriculumSeleccionado.name);
+          setCurriculumSeleccionado(null);
+          setEliminarCurriculum(false);
+
+          setRespaldo({
+            ...respaldoActual,
+            curriculumGuardado: curriculumSeleccionado.name,
+          });
+
+        } else if (eliminarCurriculum && curriculumGuardado) {
+          await eliminarArchivoPerfil(token);
+
+          setCurriculumGuardado(null);
+          setEliminarCurriculum(false);
+
+          setRespaldo({
+            ...respaldoActual,
+            curriculumGuardado: null,
+          });
+        }
+
+      } catch (error: any) {
+        Alert.alert(
+          'Perfil guardado parcialmente',
+          'Tus datos se guardaron, pero no se pudo actualizar el currículum: ' +
+            (error.message || 'Error desconocido.')
+        );
+        return;
+      }
+
+      Alert.alert(
+        'Perfil actualizado',
+        'Tus cambios se guardaron correctamente.'
+      );
+
+    } catch (error: any) {
+      console.log('ERROR AL GUARDAR PERFIL:', error);
+
+      Alert.alert(
+        'Error',
+        error.message || 'No se pudo actualizar tu perfil.'
+      );
+    }
   };
 
   // TEXTOS DEL MODAL
@@ -687,7 +1094,7 @@ export default function Perfil() {
       : entryKind === 'education'
         ? 'Institución educativa'
         : 'Nivel de dominio';
-
+  
   return (
     <SafeAreaView
       style={[
@@ -1131,6 +1538,34 @@ export default function Perfil() {
               Formato PDF. Tamaño máximo: 10 MB.
             </Text>
 
+            <Text style={[styles.helperText, { color: colores.secundario }]}>
+              {eliminarCurriculum
+                ? 'El currículum se quitará al guardar los cambios.'
+                : curriculumSeleccionado
+                  ? `PDF seleccionado: ${curriculumSeleccionado.name}. Se subirá al guardar.`
+                  : curriculumGuardado
+                    ? `PDF guardado: ${curriculumGuardado}`
+                    : 'Todavía no has agregado un currículum.'}
+            </Text>
+
+            {(curriculumGuardado || curriculumSeleccionado) && !eliminarCurriculum && (
+              <Pressable
+                style={[styles.addButton, { borderColor: colores.borde }]}
+                onPress={() => {
+                  if (curriculumSeleccionado) {
+                    setCurriculumSeleccionado(null);
+                  } else {
+                    setEliminarCurriculum(true);
+                  }
+                }}
+              >
+                <Ionicons name="trash-outline" size={18} color="#D75B68" />
+                <Text style={[styles.addButtonText, { color: '#D75B68' }]}>
+                  Quitar currículum
+                </Text>
+              </Pressable>
+            )}
+
           </View>
 
           {/* NECESIDADES DE ACCESIBILIDAD */}
@@ -1229,7 +1664,7 @@ export default function Perfil() {
           {/* GUARDAR PERFIL */}
           <Pressable
             style={[styles.saveButton, { backgroundColor: colores.boton }]}
-            onPress={guardarPerfil}
+            onPress={confirmarGuardarPerfil}
             accessibilityRole="button"
           >
             <Ionicons name="save-outline" size={20} color={colores.textoBoton} />
@@ -1242,10 +1677,10 @@ export default function Perfil() {
         </ScrollView>
 
         <NavegacionInferior
-  activa="Perfil"
-  colores={colores}
-  escala={scale}
-/>
+          activa="Perfil"
+          colores={colores}
+          escala={scale}
+        />
 
       </View>
 
@@ -1779,3 +2214,4 @@ const styles = StyleSheet.create({
   },
 
 });
+
