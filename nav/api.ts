@@ -1,3 +1,4 @@
+
 const API = 'https://inclujobs.alwaysdata.net/api';
 
 interface Opciones {
@@ -33,19 +34,19 @@ async function solicitar(
   const resultado: any = await respuesta.json().catch(() => null);
 
   if (!respuesta.ok || !resultado) {
-  console.log('ERROR API:', {
-    ruta: API + ruta,
-    metodo,
-    status: respuesta.status,
-    respuesta: resultado,
-  });
+    console.log('ERROR API:', {
+      ruta: API + ruta,
+      metodo,
+      status: respuesta.status,
+      respuesta: resultado,
+    });
 
-  throw new Error(
-    `HTTP ${respuesta.status}: ${
-      resultado?.mensaje || 'Respuesta inesperada del servidor.'
-    }`
-  );
-}
+    throw new Error(
+      `HTTP ${respuesta.status}: ${
+        resultado?.mensaje || 'Respuesta inesperada del servidor.'
+      }`
+    );
+  }
 
   return resultado;
 }
@@ -95,9 +96,17 @@ export function registrarCandidato(
   });
 }
 
-// Obtener perfil
+// Obtener perfil de candidato
 export function obtenerPerfil(token: string) {
   return solicitar('/datos.php?recurso=perfil', {
+    metodo: 'GET',
+    token,
+  });
+}
+
+// Obtener perfil de empresa
+export function obtenerPerfilEmpresa(token: string) {
+  return solicitar('/datos.php?recurso=perfil_empresa', {
     metodo: 'GET',
     token,
   });
@@ -232,12 +241,11 @@ export function publicarVacante(
   });
 }
 
-
 // ADMINISTRACIÓN DE EMPRESAS
 
 // Obtener todas las empresas registradas
 export function obtenerEmpresasAdmin(token: string) {
-  return solicitar('/admin.php?modulo=empresas&accion=listar', {
+  return solicitar('/admin.php?modulo=empresas', {
     metodo: 'GET',
     token,
   });
@@ -249,27 +257,18 @@ export async function actualizarEstadoEmpresaAdmin(
   id: number,
   estado: 'pendiente' | 'aprobada' | 'rechazada' | 'bloqueada'
 ) {
-  console.log('ACTUALIZANDO EMPRESA:', {
-    id,
-    estado,
-    tokenRecibido: !!token,
-  });
-
   const resultado = await solicitar(
-    '/admin.php?modulo=empresas&accion=estado',
+    `/admin.php?modulo=empresas&id=${encodeURIComponent(id)}`,
     {
       metodo: 'POST',
       token,
       datos: {
-        id,
         estado,
       },
     }
   );
 
-  console.log('RESPUESTA ACTUALIZACIÓN:', resultado);
-
-  return resultado;
+  return resultado.datos;
 }
 
 // Obtener cursos publicados
@@ -277,3 +276,61 @@ export function obtenerCursos() {
   return solicitar('/datos.php?recurso=cursos');
 }
 
+// ==========================================
+// MENSAJES
+// ==========================================
+
+// Obtener todas las conversaciones
+export function obtenerConversaciones(token: string) {
+  return solicitar('/datos.php?recurso=mensajes', {
+    metodo: 'GET',
+    token,
+  });
+}
+
+// Enviar un mensaje
+export function enviarMensaje(
+  token: string,
+  conversacionId: number,
+  texto: string
+) {
+  return solicitar(
+    `/datos.php?recurso=mensajes&id=${encodeURIComponent(conversacionId)}`,
+    {
+      metodo: 'POST',
+      token,
+      datos: {
+        texto: texto.trim(),
+      },
+    }
+  );
+}
+
+// Marcar una conversación como leída
+export function marcarConversacionLeida(
+  token: string,
+  conversacionId: number
+) {
+  return solicitar(
+    `/datos.php?recurso=mensajes&id=${encodeURIComponent(conversacionId)}`,
+    {
+      metodo: 'PUT',
+      token,
+    }
+  );
+}
+
+// Obtener cantidad de mensajes sin leer
+export function obtenerNotificacionesMensajes(token: string) {
+  return solicitar('/datos.php?recurso=notificaciones', {
+    metodo: 'GET',
+    token,
+  });
+}
+
+// Obtener todas las vacantes públicas disponibles
+export function obtenerVacantes() {
+  return solicitar('/datos.php?recurso=vacantes', {
+    metodo: 'GET',
+  });
+}

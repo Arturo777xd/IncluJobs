@@ -4,6 +4,7 @@ import React, {
   useState,
   useMemo,
   useCallback,
+  useEffect,
 } from 'react';
 
 import {
@@ -16,10 +17,10 @@ import {
   FlatList,
   StatusBar,
   Alert,
+  ActivityIndicator,
 } from 'react-native';
 
 import { Ionicons } from '@react-native-vector-icons/ionicons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Accesibilidad from '../components/Accesibilidad';
 import NavegacionInferior from '../components/NavegacionInferior';
@@ -29,6 +30,14 @@ import {
   useTamañoTexto,
   useAltoContraste,
 } from '../context/AccesibilidadContext';
+
+import {
+  obtenerConversaciones,
+  enviarMensaje as enviarMensajeAPI,
+  marcarConversacionLeida,
+} from './api';
+
+import { obtenerToken } from './sesion';
 
 // --------------------------------------------------
 // TIPOS
@@ -59,7 +68,9 @@ type Mensaje = {
 
 type Conversacion = {
   id: string;
+  vacanteId: number;
   empresa: string;
+  puesto: string;
   ultimoMensaje: string;
   fecha: string;
   noLeidos: number;
@@ -68,71 +79,56 @@ type Conversacion = {
 };
 
 // --------------------------------------------------
-// CONVERSACIONES DE DEMOSTRACIÓN
+// CONVERTIR RESPUESTA DEL SERVIDOR
 // --------------------------------------------------
 
-const CONVERSACIONES_INICIALES: Conversacion[] = [
-  {
-    id: '1',
-    empresa: 'Grupo Integra',
-    ultimoMensaje: 'Hemos recibido tu postulación.',
-    fecha: '29/11',
-    noLeidos: 1,
-    icono: 'briefcase-outline',
-    mensajes: [
-      {
-        id: '1',
-        texto: 'Hola, hemos recibido tu postulación. Gracias por tu interés en nuestra vacante.',
-        hora: '10:30',
-        propio: false,
-      },
-    ],
-  },
-  {
-    id: '2',
-    empresa: 'Tech Solutions',
-    ultimoMensaje: '¿Tendrías disponibilidad para una entrevista?',
-    fecha: '29/11',
-    noLeidos: 2,
-    icono: 'code-slash-outline',
-    mensajes: [
-      {
-        id: '2',
-        texto: 'Hola, gracias por postularte con nosotros.',
-        hora: '09:15',
-        propio: false,
-      },
-      {
-        id: '3',
-        texto: 'Nos gustaría conocer un poco más sobre tu experiencia.',
-        hora: '09:18',
-        propio: false,
-      },
-    ],
-  },
-  {
-    id: '3',
-    empresa: 'Estudio Creativo',
-    ultimoMensaje: '¡Muchas gracias por tu interés!',
-    fecha: '27/11',
-    noLeidos: 0,
-    icono: 'color-palette-outline',
-    mensajes: [
-      {
-        id: '4',
-        texto: '¡Muchas gracias por tu interés en nuestra empresa!',
-        hora: '16:20',
-        propio: false,
-      },
-      {
-        id: '5',
-        texto: 'Estaremos en contacto contigo.',
-        hora: '16:25',
-        propio: false,
-      },
-    ],
-  },
-];
+function convertirConversaciones(datos: any[]): Conversacion[] {
+  return datos.map((item: any) => {
+    const mensajes: Mensaje[] = (item.mensajes || []).map(
+      (mensaje: any, index: number) => ({
+        id: `${item.id}-${index}-${mensaje.fechaISO || index}`,
+        texto: mensaje.texto || '',
+        hora: mensaje.hora || '',
+        propio: mensaje.tipo === 'enviado',
+      })
+    );
+
+    const ultimo = mensajes[mensajes.length - 1];
+
+    const fechaISO =
+      item.mensajes?.[item.mensajes.length - 1]?.fechaISO;
+
+    let fecha = '';
+
+    if (fechaISO) {
+      const fechaMensaje = new Date(fechaISO);
+      const hoy = new Date();
+
+      if (
+        fechaMensaje.getDate() === hoy.getDate() &&
+        fechaMensaje.getMonth() === hoy.getMonth() &&
+        fechaMensaje.getFullYear() === hoy.getFullYear()
+      ) {
+        fecha = ultimo?.hora || 'Hoy';
+      } else {
+        fecha = fechaISO.substring(8, 10) + '/' +
+          fechaISO.substring(5, 7);
+      }
+    }
+
+    return {
+      id: String(item.id),
+      vacanteId: Number(item.vacanteId),
+      empresa: item.empresa || 'Usuario',
+      puesto: item.puesto || 'Conversación',
+      ultimoMensaje: ultimo?.texto || 'Aún no hay mensajes.',
+      fecha,
+      noLeidos: Number(item.noLeidos || 0),
+      icono: 'briefcase-outline',
+      mensajes,
+    };
+  });
+}
 
 // --------------------------------------------------
 // TARJETA DE CONVERSACIÓN
@@ -189,6 +185,20 @@ const ConversationCard = memo(function ConversationCard({
           ]}
         >
           {item.empresa}
+        </Text>
+
+        <Text
+          numberOfLines={1}
+          style={[
+            styles.messagePreview,
+            {
+              color: colores.secundario,
+              fontSize: 11 * escala,
+              marginBottom: 3,
+            },
+          ]}
+        >
+          {item.puesto}
         </Text>
 
         <Text
@@ -301,7 +311,6 @@ const MessageBubble = memo(function MessageBubble({
 // --------------------------------------------------
 
 export default function Mensajes() {
-  const insets = useSafeAreaInsets();
 
   // ACCESIBILIDAD
   const tema = useTemaAccesibilidad();
@@ -349,21 +358,24 @@ export default function Mensajes() {
   );
 
   // ESTADOS
-  const [conversaciones, setConversaciones] = useState(
-    CONVERSACIONES_INICIALES
-  );
-
+  const [conversaciones, setConversaciones] = useState<Conversacion[]>([]);
   const [busqueda, setBusqueda] = useState('');
   const [filtro, setFiltro] = useState<'Todas' | 'No leídas'>('Todas');
+
   const [conversacionActiva, setConversacionActiva] = useState<string | null>(null);
   const [nuevoMensaje, setNuevoMensaje] = useState('');
 
+  const [cargando, setCargando] = useState(true);
+  const [actualizando, setActualizando] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+
   // TOTAL DE MENSAJES SIN LEER
   const totalNoLeidos = useMemo(
-    () => conversaciones.reduce(
-      (total, item) => total + item.noLeidos,
-      0
-    ),
+    () =>
+      conversaciones.reduce(
+        (total, item) => total + item.noLeidos,
+        0
+      ),
     [conversaciones]
   );
 
@@ -374,7 +386,8 @@ export default function Mensajes() {
     return conversaciones.filter(item => {
       const coincideTexto =
         item.empresa.toLowerCase().includes(termino) ||
-        item.ultimoMensaje.toLowerCase().includes(termino);
+        item.ultimoMensaje.toLowerCase().includes(termino) ||
+        item.puesto.toLowerCase().includes(termino);
 
       const coincideFiltro =
         filtro === 'Todas' || item.noLeidos > 0;
@@ -388,62 +401,167 @@ export default function Mensajes() {
     item => item.id === conversacionActiva
   ) ?? null;
 
-  // ABRIR CONVERSACIÓN
-  const abrirConversacion = useCallback((id: string) => {
-    setConversacionActiva(id);
+  // --------------------------------------------------
+  // CONSULTAR CONVERSACIONES
+  // --------------------------------------------------
 
-    setConversaciones(actual =>
-      actual.map(item =>
-        item.id === id
-          ? { ...item, noLeidos: 0 }
-          : item
-      )
-    );
+  const cargarConversaciones = useCallback(async (silencioso = false) => {
+    try {
+      if (silencioso) {
+        setActualizando(true);
+      } else {
+        setCargando(true);
+      }
+
+      const token = await obtenerToken();
+
+      if (!token) {
+        throw new Error('Tu sesión ha expirado. Inicia sesión nuevamente.');
+      }
+
+      const respuesta = await obtenerConversaciones(token);
+
+      const datos = convertirConversaciones(
+        respuesta.datos || []
+      );
+
+      setConversaciones(datos);
+
+    } catch (error: any) {
+      console.log('ERROR AL CARGAR MENSAJES:', error);
+
+      if (!silencioso) {
+        Alert.alert(
+          'No se pudieron cargar los mensajes',
+          error.message || 'Ocurrió un error al consultar las conversaciones.'
+        );
+      }
+    } finally {
+      setCargando(false);
+      setActualizando(false);
+    }
   }, []);
 
+  // CARGAR AL ABRIR LA PANTALLA
+  useEffect(() => {
+    cargarConversaciones();
+  }, [cargarConversaciones]);
+
+  // --------------------------------------------------
+  // ABRIR CONVERSACIÓN
+  // --------------------------------------------------
+
+  const abrirConversacion = useCallback(async (id: string) => {
+    setConversacionActiva(id);
+
+    try {
+      const token = await obtenerToken();
+
+      if (!token) {
+        throw new Error('Tu sesión ha expirado.');
+      }
+
+      await marcarConversacionLeida(token, Number(id));
+
+      setConversaciones(actual =>
+        actual.map(item =>
+          item.id === id
+            ? { ...item, noLeidos: 0 }
+            : item
+        )
+      );
+
+    } catch (error: any) {
+      console.log('ERROR AL MARCAR MENSAJES:', error);
+
+      Alert.alert(
+        'Aviso',
+        'No se pudieron marcar los mensajes como leídos.'
+      );
+    }
+  }, []);
+
+  // --------------------------------------------------
   // VOLVER A CONVERSACIONES
+  // --------------------------------------------------
+
   const volverConversaciones = useCallback(() => {
     setConversacionActiva(null);
     setNuevoMensaje('');
-  }, []);
+    cargarConversaciones(true);
+  }, [cargarConversaciones]);
 
-  // ENVIAR MENSAJE DE DEMOSTRACIÓN
-  const enviarMensaje = useCallback(() => {
+  // --------------------------------------------------
+  // ENVIAR MENSAJE REAL
+  // --------------------------------------------------
+
+  const enviarMensaje = useCallback(async () => {
     const contenido = nuevoMensaje.trim();
 
-    if (!contenido || !conversacionActiva) return;
+    if (!contenido || !conversacionActiva || enviando) {
+      return;
+    }
 
-    const hora = new Date().toLocaleTimeString('es-MX', {
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+    if (contenido.length > 2000) {
+      Alert.alert(
+        'Mensaje demasiado largo',
+        'El mensaje no puede superar los 2000 caracteres.'
+      );
+      return;
+    }
 
-    const mensaje: Mensaje = {
-      id: `${Date.now()}`,
-      texto: contenido,
-      hora,
-      propio: true,
-    };
+    try {
+      setEnviando(true);
 
-    setConversaciones(actual =>
-      actual.map(item =>
-        item.id === conversacionActiva
-          ? {
-              ...item,
-              mensajes: [...item.mensajes, mensaje],
-              ultimoMensaje: contenido,
-              fecha: 'Ahora',
-            }
-          : item
-      )
-    );
+      const token = await obtenerToken();
 
-    setNuevoMensaje('');
-  }, [nuevoMensaje, conversacionActiva]);
+      if (!token) {
+        throw new Error('Tu sesión ha expirado. Inicia sesión nuevamente.');
+      }
+
+      const respuesta = await enviarMensajeAPI(
+        token,
+        Number(conversacionActiva),
+        contenido
+      );
+
+      const mensajeServidor = respuesta.datos;
+
+      const mensaje: Mensaje = {
+        id: `${Date.now()}`,
+        texto: mensajeServidor.texto,
+        hora: mensajeServidor.hora,
+        propio: mensajeServidor.tipo === 'enviado',
+      };
+
+      setConversaciones(actual =>
+        actual.map(item =>
+          item.id === conversacionActiva
+            ? {
+                ...item,
+                mensajes: [...item.mensajes, mensaje],
+                ultimoMensaje: mensaje.texto,
+                fecha: mensaje.hora,
+              }
+            : item
+        )
+      );
+
+      setNuevoMensaje('');
+
+    } catch (error: any) {
+      console.log('ERROR AL ENVIAR MENSAJE:', error);
+
+      Alert.alert(
+        'No se pudo enviar el mensaje',
+        error.message || 'Intenta nuevamente.'
+      );
+    } finally {
+      setEnviando(false);
+    }
+  }, [nuevoMensaje, conversacionActiva, enviando]);
 
   // ENCABEZADO
-  const titulo = conversacion ? conversacion.empresa : 'Mis mensajes';
-
   return (
     <SafeAreaView
       style={[
@@ -526,7 +644,7 @@ export default function Mensajes() {
           </Text>
         </View>
 
-        {/* AVISO DE DEMOSTRACIÓN */}
+        {/* AVISO */}
         <View
           style={[
             styles.demoNotice,
@@ -537,7 +655,7 @@ export default function Mensajes() {
           ]}
         >
           <Ionicons
-            name="information-circle-outline"
+            name="shield-checkmark-outline"
             size={19}
             color={colores.morado}
           />
@@ -551,7 +669,7 @@ export default function Mensajes() {
               },
             ]}
           >
-            Versión de demostración. Las conversaciones son ficticias y los mensajes no se envían a empresas reales.
+            Tus conversaciones están conectadas con tu cuenta de IncluJobs.
           </Text>
         </View>
 
@@ -572,15 +690,30 @@ export default function Mensajes() {
                 Conversaciones
               </Text>
 
-              <View
-                style={[
-                  styles.totalBadge,
-                  { backgroundColor: colores.morado },
-                ]}
-              >
-                <Text style={styles.totalBadgeText}>
-                  {conversaciones.length}
-                </Text>
+              <View style={styles.headingActions}>
+                <Pressable
+                  onPress={() => cargarConversaciones(true)}
+                  style={styles.refreshButton}
+                  accessibilityRole="button"
+                  accessibilityLabel="Actualizar conversaciones"
+                >
+                  <Ionicons
+                    name="refresh-outline"
+                    size={21}
+                    color={colores.icono}
+                  />
+                </Pressable>
+
+                <View
+                  style={[
+                    styles.totalBadge,
+                    { backgroundColor: colores.morado },
+                  ]}
+                >
+                  <Text style={styles.totalBadgeText}>
+                    {conversaciones.length}
+                  </Text>
+                </View>
               </View>
             </View>
 
@@ -679,56 +812,76 @@ export default function Mensajes() {
             </View>
 
             {/* CONVERSACIONES */}
-            <FlatList
-              data={conversacionesFiltradas}
-              keyExtractor={item => item.id}
-              renderItem={({ item }) => (
-                <ConversationCard
-                  item={item}
-                  colores={colores}
-                  escala={escala}
-                  onPress={abrirConversacion}
+            {cargando ? (
+              <View style={styles.loadingContainer}>
+                <ActivityIndicator
+                  size="large"
+                  color={colores.morado}
                 />
-              )}
-              ListEmptyComponent={
-                <View style={styles.emptyContainer}>
-                  <Ionicons
-                    name="chatbubbles-outline"
-                    size={43}
-                    color={colores.secundario}
+
+                <Text
+                  style={[
+                    styles.emptyDescription,
+                    { color: colores.secundario },
+                  ]}
+                >
+                  Cargando conversaciones...
+                </Text>
+              </View>
+            ) : (
+              <FlatList
+                data={conversacionesFiltradas}
+                keyExtractor={item => item.id}
+                renderItem={({ item }) => (
+                  <ConversationCard
+                    item={item}
+                    colores={colores}
+                    escala={escala}
+                    onPress={abrirConversacion}
                   />
+                )}
+                ListEmptyComponent={
+                  <View style={styles.emptyContainer}>
+                    <Ionicons
+                      name="chatbubbles-outline"
+                      size={43}
+                      color={colores.secundario}
+                    />
 
-                  <Text
-                    style={[
-                      styles.emptyTitle,
-                      {
-                        color: colores.texto,
-                        fontSize: 16 * escala,
-                      },
-                    ]}
-                  >
-                    No hay conversaciones
-                  </Text>
+                    <Text
+                      style={[
+                        styles.emptyTitle,
+                        {
+                          color: colores.texto,
+                          fontSize: 16 * escala,
+                        },
+                      ]}
+                    >
+                      No hay conversaciones
+                    </Text>
 
-                  <Text
-                    style={[
-                      styles.emptyDescription,
-                      {
-                        color: colores.secundario,
-                        fontSize: 13 * escala,
-                      },
-                    ]}
-                  >
-                    Aquí aparecerán tus conversaciones con las empresas.
-                  </Text>
-                </View>
-              }
-              contentContainerStyle={styles.conversationList}
-              showsVerticalScrollIndicator={false}
-              keyboardShouldPersistTaps="handled"
-              initialNumToRender={5}
-              windowSize={5}
-            />
+                    <Text
+                      style={[
+                        styles.emptyDescription,
+                        {
+                          color: colores.secundario,
+                          fontSize: 13 * escala,
+                        },
+                      ]}
+                    >
+                      Aquí aparecerán tus conversaciones con las empresas cuando tengas postulaciones.
+                    </Text>
+                  </View>
+                }
+                contentContainerStyle={styles.conversationList}
+                showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
+                refreshing={actualizando}
+                onRefresh={() => cargarConversaciones(true)}
+                initialNumToRender={5}
+                windowSize={5}
+              />
+            )}
 
           </View>
         ) : (
@@ -791,9 +944,22 @@ export default function Mensajes() {
                     { color: colores.secundario },
                   ]}
                 >
-                  Conversación de demostración
+                  {conversacion.puesto}
                 </Text>
               </View>
+
+              <Pressable
+                onPress={() => cargarConversaciones(true)}
+                style={styles.refreshButton}
+                accessibilityRole="button"
+                accessibilityLabel="Actualizar mensajes"
+              >
+                <Ionicons
+                  name="refresh-outline"
+                  size={21}
+                  color={colores.icono}
+                />
+              </Pressable>
             </View>
 
             {/* MENSAJES */}
@@ -809,6 +975,18 @@ export default function Mensajes() {
               )}
               contentContainerStyle={styles.messagesList}
               showsVerticalScrollIndicator={false}
+              ListEmptyComponent={
+                <View style={styles.emptyContainer}>
+                  <Text
+                    style={[
+                      styles.emptyDescription,
+                      { color: colores.secundario },
+                    ]}
+                  >
+                    Todavía no hay mensajes. Puedes iniciar la conversación.
+                  </Text>
+                </View>
+              }
             />
 
             {/* CAMPO PARA ESCRIBIR */}
@@ -836,7 +1014,7 @@ export default function Mensajes() {
                 placeholder="Escribe un mensaje..."
                 placeholderTextColor={colores.secundario}
                 multiline
-                maxLength={1000}
+                maxLength={2000}
                 accessibilityLabel="Escribir mensaje"
               />
 
@@ -844,23 +1022,30 @@ export default function Mensajes() {
                 style={[
                   styles.sendButton,
                   {
-                    backgroundColor: nuevoMensaje.trim()
+                    backgroundColor: nuevoMensaje.trim() && !enviando
                       ? colores.morado
                       : colores.borde,
                   },
                 ]}
                 onPress={enviarMensaje}
-                disabled={!nuevoMensaje.trim()}
+                disabled={!nuevoMensaje.trim() || enviando}
                 accessibilityRole="button"
-                accessibilityLabel="Enviar mensaje de demostración"
+                accessibilityLabel="Enviar mensaje"
               >
-                <Ionicons
-                  name="send"
-                  size={19}
-                  color={nuevoMensaje.trim()
-                    ? colores.textoBoton
-                    : colores.secundario}
-                />
+                {enviando ? (
+                  <ActivityIndicator
+                    size="small"
+                    color={colores.textoBoton}
+                  />
+                ) : (
+                  <Ionicons
+                    name="send"
+                    size={19}
+                    color={nuevoMensaje.trim()
+                      ? colores.textoBoton
+                      : colores.secundario}
+                  />
+                )}
               </Pressable>
             </View>
 
@@ -997,6 +1182,19 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
 
+  headingActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+
+  refreshButton: {
+    width: 35,
+    height: 35,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
   sectionTitle: {
     fontWeight: '800',
   },
@@ -1053,6 +1251,7 @@ const styles = StyleSheet.create({
   // CONVERSACIONES
   conversationList: {
     paddingBottom: 10,
+    flexGrow: 1,
   },
 
   conversationCard: {
@@ -1111,6 +1310,14 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '800',
+  },
+
+  // CARGA
+  loadingContainer: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 12,
   },
 
   // SIN CONVERSACIONES

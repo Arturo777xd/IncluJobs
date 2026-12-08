@@ -36,9 +36,7 @@ import {
 
 import { obtenerCursos } from './api';
 
-// --------------------------------------------------
 // TIPOS
-// --------------------------------------------------
 
 type Curso = {
   id: string;
@@ -69,9 +67,9 @@ type Palette = {
   seleccionado: string;
 };
 
-// --------------------------------------------------
+
 // CATEGORÍAS
-// --------------------------------------------------
+
 
 const CATEGORIAS = [
   'Todos',
@@ -81,9 +79,9 @@ const CATEGORIAS = [
   'Administración',
 ];
 
-// --------------------------------------------------
+
 // CONVERTIR CATEGORÍAS DE LA API
-// --------------------------------------------------
+
 
 function obtenerCategoria(categoria: string): string {
   const categorias: Record<string, string> = {
@@ -96,9 +94,8 @@ function obtenerCategoria(categoria: string): string {
   return categorias[categoria?.toLowerCase()] || categoria;
 }
 
-// --------------------------------------------------
+
 // CONVERTIR ICONOS DE LA API
-// --------------------------------------------------
 
 function obtenerIcono(
   icono: string
@@ -128,9 +125,7 @@ function obtenerIcono(
   }
 }
 
-// --------------------------------------------------
 // TARJETA DE CURSO
-// --------------------------------------------------
 
 interface CourseCardProps {
   curso: Curso;
@@ -305,9 +300,8 @@ const CourseCard = memo(function CourseCard({
   );
 });
 
-// --------------------------------------------------
+
 // BOTÓN DE CATEGORÍA
-// --------------------------------------------------
 
 interface CategoryProps {
   nombre: string;
@@ -357,9 +351,8 @@ const CategoryButton = memo(function CategoryButton({
   );
 });
 
-// --------------------------------------------------
+
 // PANTALLA CAPACITACIÓN
-// --------------------------------------------------
 
 export default function Capacitacion() {
 
@@ -408,9 +401,8 @@ export default function Capacitacion() {
     [oscuro, altoContraste]
   );
 
-  // --------------------------------------------------
+
   // ESTADOS
-  // --------------------------------------------------
 
   const [busqueda, setBusqueda] = useState('');
   const [categoria, setCategoria] = useState('Todos');
@@ -419,9 +411,7 @@ export default function Capacitacion() {
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState('');
 
-  // --------------------------------------------------
   // CARGAR CURSOS DESDE LA API
-  // --------------------------------------------------
 
   const cargarCursos = useCallback(async () => {
 
@@ -487,17 +477,15 @@ export default function Capacitacion() {
 
   }, [cargarCursos]);
 
-  // --------------------------------------------------
   // SELECCIONAR CATEGORÍA
-  // --------------------------------------------------
+
 
   const seleccionarCategoria = useCallback((valor: string) => {
     setCategoria(valor);
   }, []);
 
-  // --------------------------------------------------
+
   // FILTRAR CURSOS
-  // --------------------------------------------------
 
   const cursosFiltrados = useMemo(() => {
 
@@ -521,9 +509,8 @@ export default function Capacitacion() {
 
   }, [cursos, busqueda, categoria]);
 
-  // --------------------------------------------------
+  
   // ACCEDER A UN CURSO
-  // --------------------------------------------------
 
   const accederCurso = useCallback(async (curso: Curso) => {
 
@@ -556,17 +543,14 @@ export default function Capacitacion() {
 
   }, []);
 
-  // --------------------------------------------------
   // BUSCAR
-  // --------------------------------------------------
 
   const buscar = useCallback(() => {
     Keyboard.dismiss();
   }, []);
 
-  // --------------------------------------------------
+
   // ENCABEZADO Y BUSCADOR
-  // --------------------------------------------------
 
   const encabezadoLista = (
 
@@ -753,9 +737,8 @@ export default function Capacitacion() {
     </View>
   );
 
-  // --------------------------------------------------
+
   // SIN RESULTADOS
-  // --------------------------------------------------
 
   const contenidoVacio = (
 
@@ -794,9 +777,7 @@ export default function Capacitacion() {
     </View>
   );
 
-  // --------------------------------------------------
   // CARGANDO
-  // --------------------------------------------------
 
   const contenidoCargando = (
 
@@ -822,9 +803,9 @@ export default function Capacitacion() {
     </View>
   );
 
-  // --------------------------------------------------
+
   // ERROR
-  // --------------------------------------------------
+
 
   const contenidoError = (
 
@@ -882,9 +863,8 @@ export default function Capacitacion() {
     </View>
   );
 
-  // --------------------------------------------------
   // RENDER
-  // --------------------------------------------------
+ 
 
   return (
 
@@ -1006,9 +986,8 @@ export default function Capacitacion() {
   );
 }
 
-// --------------------------------------------------
+
 // ESTILOS
-// --------------------------------------------------
 
 const styles = StyleSheet.create({
 
