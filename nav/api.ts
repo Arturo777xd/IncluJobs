@@ -1,6 +1,8 @@
 
 const API = 'https://inclujobs.alwaysdata.net/api';
 
+import ReactNativeBlobUtil from 'react-native-blob-util';
+
 interface Opciones {
   metodo?: 'GET' | 'POST' | 'PUT' | 'DELETE';
   datos?: Record<string, any>;
@@ -333,4 +335,105 @@ export function obtenerVacantes() {
   return solicitar('/datos.php?recurso=vacantes', {
     metodo: 'GET',
   });
+}
+
+// Obtener el detalle de una vacante por su ID
+export async function obtenerVacante(id: number) {
+  const respuesta = await solicitar(
+    `/datos.php?recurso=vacantes&id=${encodeURIComponent(id)}`,
+    {
+      metodo: 'GET',
+    }
+  );
+
+  return respuesta?.datos ?? respuesta;
+}
+
+// Registrar postulación a una vacante
+export function postularse(token: string, vacanteId: number) {
+  return solicitar(
+    `/datos.php?recurso=postulaciones&id=${encodeURIComponent(vacanteId)}`,
+    {
+      metodo: 'POST',
+      token,
+    }
+  );
+}
+
+// Obtener las postulaciones del candidato
+export async function obtenerPostulaciones(token: string) {
+  const respuesta = await solicitar(
+    '/datos.php?recurso=postulaciones',
+    {
+      metodo: 'GET',
+      token,
+    }
+  );
+
+  console.log('POSTULACIONES RECIBIDAS DE LA API:', respuesta);
+
+  return respuesta;
+}
+
+// Obtener las postulaciones recibidas por la empresa
+export async function obtenerPostulacionesEmpresa(token: string) {
+  const respuesta = await solicitar(
+    '/datos.php?recurso=postulaciones&vista=empresa',
+    {
+      metodo: 'GET',
+      token,
+    }
+  );
+
+  return respuesta;
+}
+
+// Obtener el perfil completo de un candidato mediante su postulación
+export function obtenerPerfilPostulacion(
+  token: string,
+  id: number
+) {
+  return solicitar(
+    `/datos.php?recurso=postulacion_perfil&id=${encodeURIComponent(id)}`,
+    {
+      metodo: 'GET',
+      token,
+    }
+  );
+}
+
+
+// Descargar el PDF del currículum de un candidato
+
+export async function descargarCurriculumPostulacion(
+  token: string,
+  id: number
+) {
+  const url =
+    `${API}/datos.php?recurso=postulacion_curriculum&id=${encodeURIComponent(id)}`;
+
+  const respuesta = await ReactNativeBlobUtil.config({
+    addAndroidDownloads: {
+      useDownloadManager: true,
+      notification: true,
+      title: 'Currículum de candidato',
+      description: 'Descargando documento...',
+      mime: 'application/pdf',
+      mediaScannable: true,
+      path: `${ReactNativeBlobUtil.fs.dirs.DownloadDir}/Curriculum_${id}.pdf`,
+    },
+  }).fetch('GET', url, {
+    Accept: 'application/pdf',
+    Authorization: `Bearer ${token}`,
+  });
+
+  const estado = Number(respuesta.info().status);
+
+  console.log('Estado HTTP del currículum:', estado);
+
+  if (estado < 200 || estado >= 300) {
+    throw new Error(`Error al descargar el PDF: HTTP ${estado}`);
+  }
+
+  return respuesta.path();
 }

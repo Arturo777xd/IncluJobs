@@ -16,6 +16,7 @@ type Seccion =
   | 'Capacitacion'
   | 'Mensajes'
   | 'Postulaciones'
+  | 'Guardadas'
   | 'Perfil';
 
 type Colores = {
@@ -58,6 +59,7 @@ const OPCIONES = [
     icono: 'briefcase-outline',
     iconoActivo: 'briefcase',
   },
+  
   {
     id: 'Perfil',
     nombre: 'Mi perfil',
@@ -74,34 +76,34 @@ function NavegacionInferior({
   const navigation = useNavigation<any>();
   const insets = useSafeAreaInsets();
 
-  const navegar = useCallback(
-    (seccion: Seccion) => {
-      if (seccion === activa) return;
+ const navegar = useCallback(
+  (seccion: Seccion) => {
+    if (seccion === activa) return;
 
-      switch (seccion) {
-        case 'Inicio':
-          navigation.navigate('Inicio');
-          break;
+    switch (seccion) {
+      case 'Inicio':
+        navigation.navigate('Inicio');
+        break;
 
-        case 'Capacitacion':
-          navigation.navigate('Capacitacion');
-          break;
+      case 'Capacitacion':
+        navigation.navigate('Capacitacion');
+        break;
 
-        case 'Perfil':
-          navigation.navigate('Perfil');
-          break;
+      case 'Perfil':
+        navigation.navigate('Perfil');
+        break;
 
-        case 'Mensajes':
-  navigation.navigate('Mensajes');
-  break;
+      case 'Mensajes':
+        navigation.navigate('Mensajes');
+        break;
 
-        case 'Postulaciones':
-  navigation.navigate('Postulaciones');
-  break;
-      }
-    },
-    [activa, navigation]
-  );
+      case 'Postulaciones':
+        navigation.navigate('Postulaciones');
+        break;
+    }
+  },
+  [activa, navigation]
+);
 
   return (
     <View

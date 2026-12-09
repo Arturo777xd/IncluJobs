@@ -79,12 +79,14 @@ android {
 
     namespace "com.inclujobs"
     defaultConfig {
-        applicationId "com.inclujobs"
-        minSdkVersion rootProject.ext.minSdkVersion
-        targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
-    }
+    applicationId "com.inclujobs"
+    minSdkVersion rootProject.ext.minSdkVersion
+    targetSdkVersion rootProject.ext.targetSdkVersion
+    versionCode 1
+    versionName "1.0"
+
+    
+}
     signingConfigs {
         debug {
             storeFile file('debug.keystore')

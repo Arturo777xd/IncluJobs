@@ -270,6 +270,15 @@ export default function RegistroEmpresa({ colores, texto }: Props) {
     formulario.append('correo', correo.trim());
     formulario.append('telefono', telefono.trim());
     formulario.append('direccion', direccion);
+formulario.append('calle', calle.trim());
+formulario.append('numeroExterior', numeroExterior.trim());
+formulario.append('numeroInterior', numeroInterior.trim());
+formulario.append('colonia', colonia.trim());
+formulario.append('codigoPostal', codigoPostal.trim());
+formulario.append('ciudad', ciudad.trim());
+formulario.append('municipio', municipio.trim());
+formulario.append('estado', estado.trim());
+formulario.append('pais', 'México');
     formulario.append('password', password);
 
     // Adjuntar documentación PDF

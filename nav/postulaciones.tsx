@@ -1,10 +1,5 @@
 
-import React, {
-  memo,
-  useState,
-  useMemo,
-  useCallback,
-} from 'react';
+import React, { memo, useState, useMemo, useCallback } from 'react';
 
 import {
   SafeAreaView,
@@ -14,10 +9,14 @@ import {
   Pressable,
   FlatList,
   StatusBar,
+  TouchableOpacity,
   Alert,
 } from 'react-native';
 
 import { Ionicons } from '@react-native-vector-icons/ionicons';
+
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import Accesibilidad from '../components/Accesibilidad';
 import NavegacionInferior from '../components/NavegacionInferior';
@@ -25,28 +24,46 @@ import NavegacionInferior from '../components/NavegacionInferior';
 import {
   useTemaAccesibilidad,
   useTamañoTexto,
-  useAltoContraste,
 } from '../context/AccesibilidadContext';
+
+import { obtenerPostulaciones } from './api';
+import { obtenerToken } from './sesion';
 
 // --------------------------------------------------
 // TIPOS
 // --------------------------------------------------
 
-type EstadoPostulacion =
-  | 'En proceso'
-  | 'Entrevista'
-  | 'Finalizada';
+type EstadoPostulacion = 'En proceso' | 'Entrevista' | 'Finalizada';
 
 type Filtro = 'Todas' | 'En proceso' | 'Finalizadas';
 
+type Vacante = {
+  id: string;
+  vacanteId: number;
+  puesto: string;
+  empresa: string;
+  ubicacion?: string;
+  salario?: string;
+  descripcion?: string;
+  modalidad?: string;
+  jornada?: string;
+  contrato?: string;
+  direccion?: string;
+  latitud?: number;
+  longitud?: number;
+  [key: string]: any;
+};
+
 type Postulacion = {
   id: string;
+  vacanteId: number;
   puesto: string;
   empresa: string;
   descripcion: string;
   estado: EstadoPostulacion;
   fecha: string;
   icono: React.ComponentProps<typeof Ionicons>['name'];
+  datosVacante: Vacante;
 };
 
 type Palette = {
@@ -54,50 +71,19 @@ type Palette = {
   tarjeta: string;
   campo: string;
   boton: string;
-  textoBoton: string;
   texto: string;
   secundario: string;
   borde: string;
   icono: string;
+  acento: string;
   morado: string;
   barra: string;
   tarjetaSecundaria: string;
-  seleccionado: string;
 };
 
 // --------------------------------------------------
-// DATOS DE DEMOSTRACIÓN
+// FILTROS
 // --------------------------------------------------
-
-const POSTULACIONES: Postulacion[] = [
-  {
-    id: '1',
-    puesto: 'Asistente administrativo',
-    empresa: 'Nova Servicios',
-    descripcion: 'En revisión',
-    estado: 'En proceso',
-    fecha: '12 de noviembre de 2026',
-    icono: 'briefcase-outline',
-  },
-  {
-    id: '2',
-    puesto: 'Auxiliar de almacén',
-    empresa: 'LogiPlus',
-    descripcion: 'Entrevista programada',
-    estado: 'Entrevista',
-    fecha: '15 de noviembre de 2026',
-    icono: 'cube-outline',
-  },
-  {
-    id: '3',
-    puesto: 'Recepcionista',
-    empresa: 'Clínica Vital',
-    descripcion: 'Proceso terminado',
-    estado: 'Finalizada',
-    fecha: '18 de noviembre de 2026',
-    icono: 'business-outline',
-  },
-];
 
 const FILTROS: Filtro[] = [
   'Todas',
@@ -109,417 +95,738 @@ const FILTROS: Filtro[] = [
 // TARJETA DE POSTULACIÓN
 // --------------------------------------------------
 
-interface ApplicationCardProps {
-  postulacion: Postulacion;
+type ApplicationCardProps = {
+  item: Postulacion;
   colores: Palette;
   escala: number;
-  onPress: (postulacion: Postulacion) => void;
-}
+  onPress: () => void;
+};
 
-const ApplicationCard = memo(function ApplicationCard({
-  postulacion,
-  colores,
-  escala,
-  onPress,
-}: ApplicationCardProps) {
-  return (
-    <Pressable
-      style={[
-        styles.applicationCard,
-        {
-          backgroundColor: colores.tarjeta,
-          borderColor: colores.borde,
-        },
-      ]}
-      onPress={() => onPress(postulacion)}
-      accessibilityRole="button"
-      accessibilityLabel={`${postulacion.puesto}, ${postulacion.empresa}, estado: ${postulacion.estado}`}
-      accessibilityHint="Consulta los detalles de esta postulación"
-    >
-      {/* ICONO */}
-      <View
-        style={[
-          styles.applicationIcon,
-          { backgroundColor: colores.campo },
+const ApplicationCard = memo(
+  ({ item, colores, escala, onPress }: ApplicationCardProps) => {
+
+    const colorEstado =
+      item.estado === 'Finalizada'
+        ? '#C94B4B'
+        : item.estado === 'Entrevista'
+          ? '#268B54'
+          : '#B27A00';
+
+    return (
+      <Pressable
+        onPress={onPress}
+        style={({ pressed }) => [
+          styles.tarjeta,
+          {
+            backgroundColor: colores.tarjeta,
+            borderColor: colores.borde,
+            opacity: pressed ? 0.75 : 1,
+          },
         ]}
+        accessibilityRole="button"
+        accessibilityLabel={`${item.puesto}, ${item.empresa}. Estado: ${item.estado}. Consultar detalles`}
       >
-        <Ionicons
-          name={postulacion.icono}
-          size={23}
-          color={colores.icono}
+
+        <View style={styles.tarjetaSuperior}>
+
+          <View
+            style={[
+              styles.iconoContenedor,
+              { backgroundColor: colores.fondo },
+            ]}
+          >
+            <Ionicons
+              name={item.icono}
+              size={25}
+              color={colores.icono}
+            />
+          </View>
+
+          <View style={styles.informacion}>
+
+            <Text
+              style={[
+                styles.puesto,
+                {
+                  color: colores.texto,
+                  fontSize: 16 * escala,
+                },
+              ]}
+            >
+              {item.puesto}
+            </Text>
+
+            <Text
+              style={[
+                styles.empresa,
+                {
+                  color: colores.secundario,
+                  fontSize: 13 * escala,
+                },
+              ]}
+            >
+              {item.empresa}
+            </Text>
+
+          </View>
+
+          <Ionicons
+            name="chevron-forward"
+            size={22}
+            color={colores.secundario}
+          />
+
+        </View>
+
+        <View
+          style={[
+            styles.divisor,
+            { backgroundColor: colores.borde },
+          ]}
         />
-      </View>
 
-      {/* INFORMACIÓN */}
-      <View style={styles.applicationInfo}>
+        <View style={styles.tarjetaInferior}>
+
+          <View style={styles.descripcionContenedor}>
+
+            <Ionicons
+              name="information-circle-outline"
+              size={17}
+              color={colores.secundario}
+            />
+
+            <Text
+              style={[
+                styles.descripcion,
+                {
+                  color: colores.secundario,
+                  fontSize: 12 * escala,
+                },
+              ]}
+              numberOfLines={2}
+            >
+              {item.descripcion}
+            </Text>
+
+          </View>
+
+          <View
+            style={[
+              styles.estadoContenedor,
+              { borderColor: colorEstado },
+            ]}
+          >
+
+            <View
+              style={[
+                styles.puntoEstado,
+                { backgroundColor: colorEstado },
+              ]}
+            />
+
+            <Text
+              style={[
+                styles.estadoTexto,
+                {
+                  color: colorEstado,
+                  fontSize: 11 * escala,
+                },
+              ]}
+            >
+              {item.estado}
+            </Text>
+
+          </View>
+
+        </View>
+
         <Text
           style={[
-            styles.applicationTitle,
-            {
-              color: colores.texto,
-              fontSize: 15 * escala,
-            },
+            styles.fecha,
+            { color: colores.secundario },
           ]}
         >
-          {postulacion.puesto}
+          Fecha de postulación: {item.fecha || 'No disponible'}
         </Text>
 
-        <Text
-          style={[
-            styles.applicationSubtitle,
-            {
-              color: colores.secundario,
-              fontSize: 12 * escala,
-            },
-          ]}
-        >
-          {postulacion.empresa} · {postulacion.descripcion}
-        </Text>
-      </View>
-
-      {/* ESTADO */}
-      <View style={styles.statusContainer}>
-        <Text
-          style={[
-            styles.statusText,
-            {
-              color: colores.texto,
-              fontSize: 11 * escala,
-            },
-          ]}
-        >
-          {postulacion.estado}
-        </Text>
-
-        <Ionicons
-          name="chevron-forward"
-          size={17}
-          color={colores.secundario}
-        />
-      </View>
-    </Pressable>
-  );
-});
+      </Pressable>
+    );
+  },
+);
 
 // --------------------------------------------------
 // BOTÓN DE FILTRO
 // --------------------------------------------------
 
-interface FilterButtonProps {
-  nombre: Filtro;
+type FilterButtonProps = {
+  filtro: Filtro;
   seleccionado: boolean;
   colores: Palette;
   escala: number;
-  onPress: (filtro: Filtro) => void;
-}
+  onPress: () => void;
+};
 
-const FilterButton = memo(function FilterButton({
-  nombre,
-  seleccionado,
-  colores,
-  escala,
-  onPress,
-}: FilterButtonProps) {
-  return (
-    <Pressable
-      onPress={() => onPress(nombre)}
-      style={[
-        styles.filterButton,
-        {
-          backgroundColor: seleccionado
-            ? colores.morado
-            : colores.campo,
-          borderColor: seleccionado
-            ? colores.morado
-            : colores.borde,
-        },
-      ]}
-      accessibilityRole="button"
-      accessibilityState={{ selected: seleccionado }}
-    >
-      <Text
-        style={{
-          color: seleccionado
-            ? colores.seleccionado
-            : colores.texto,
-          fontSize: 12 * escala,
-          fontWeight: '700',
-        }}
+const FilterButton = memo(
+  ({
+    filtro,
+    seleccionado,
+    colores,
+    escala,
+    onPress,
+  }: FilterButtonProps) => {
+
+    return (
+      <Pressable
+        onPress={onPress}
+        style={[
+          styles.filtroBoton,
+          {
+            backgroundColor: seleccionado
+              ? colores.boton
+              : colores.campo,
+            borderColor: colores.borde,
+          },
+        ]}
+        accessibilityRole="button"
+        accessibilityState={{ selected: seleccionado }}
       >
-        {nombre}
-      </Text>
-    </Pressable>
-  );
-});
+
+        <Text
+          style={[
+            styles.filtroTexto,
+            {
+              color: seleccionado ? '#FFFFFF' : colores.texto,
+              fontSize: 13 * escala,
+            },
+          ]}
+        >
+          {filtro}
+        </Text>
+
+      </Pressable>
+    );
+  },
+);
 
 // --------------------------------------------------
-// PANTALLA POSTULACIONES
+// PANTALLA PRINCIPAL
 // --------------------------------------------------
 
 export default function Postulaciones() {
 
+  const navigation = useNavigation<any>();
+  const insets = useSafeAreaInsets();
+
   // ACCESIBILIDAD
+
   const tema = useTemaAccesibilidad();
   const tamañoTexto = useTamañoTexto();
-  const altoContraste = useAltoContraste();
 
   const oscuro = tema === 'oscuro';
+
   const escala = tamañoTexto;
 
-  // COLORES
-  const colores = useMemo<Palette>(
-    () =>
-      oscuro
-        ? {
-            fondo: '#252D49',
-            tarjeta: '#212B49',
-            campo: '#394665',
-            boton: '#596A9F',
-            textoBoton: '#FFFFFF',
-            texto: altoContraste ? '#FFFFFF' : '#F1F2FA',
-            secundario: altoContraste ? '#FFFFFF' : '#C4CADB',
-            borde: altoContraste ? '#FFFFFF' : '#596783',
-            icono: '#D5D9EA',
-            morado: '#C8B4FF',
-            barra: '#202A47',
-            tarjetaSecundaria: '#2E395A',
-            seleccionado: '#202A47',
-          }
-        : {
-            fondo: '#F0EFFF',
-            tarjeta: '#F8F7FF',
-            campo: '#FFFFFF',
-            boton: '#405078',
-            textoBoton: '#FFFFFF',
-            texto: altoContraste ? '#000000' : '#1E293B',
-            secundario: altoContraste ? '#333333' : '#6B7280',
-            borde: altoContraste ? '#394665' : '#E5E7EB',
-            icono: '#405078',
-            morado: '#405078',
-            barra: '#F8F7FF',
-            tarjetaSecundaria: '#FFFFFF',
-            seleccionado: '#FFFFFF',
-          },
-    [oscuro, altoContraste]
-  );
+  // COLORES: MISMA PALETA QUE INICIO
 
-  // FILTRO
+  const colores = useMemo<Palette>(() => {
+
+    if (oscuro) {
+      return {
+        fondo: '#252D49',
+        tarjeta: '#394665',
+        campo: '#394665',
+        boton: '#596A9F',
+        texto: '#F1F2FA',
+        secundario: '#AAB7D0',
+        borde: '#596A9F',
+        icono: '#AAB7D0',
+        acento: '#AAB7D0',
+        morado: '#C4B5FD',
+        barra: '#252D49',
+        tarjetaSecundaria: '#394665',
+      };
+    }
+
+    return {
+      fondo: '#F1F3F7',
+      tarjeta: '#FFFFFF',
+      campo: '#FFFFFF',
+      boton: '#405078',
+      texto: '#1E293B',
+      secundario: '#64748B',
+      borde: '#D5DCE8',
+      icono: '#405078',
+      acento: '#405078',
+      morado: '#405078',
+      barra: '#F1F3F7',
+      tarjetaSecundaria: '#FFFFFF',
+    };
+
+  }, [oscuro]);
+
+  const texto = (tamaño: number) => ({
+    fontSize: tamaño * escala,
+  });
+
+  // ESTADOS
+
   const [filtro, setFiltro] = useState<Filtro>('Todas');
 
-  const seleccionarFiltro = useCallback((valor: Filtro) => {
-    setFiltro(valor);
+  const [postulaciones, setPostulaciones] = useState<Postulacion[]>([]);
+
+  const [cargando, setCargando] = useState(true);
+
+  const [error, setError] = useState('');
+
+  // --------------------------------------------------
+  // CONSULTAR POSTULACIONES
+  // --------------------------------------------------
+
+  const cargarPostulaciones = useCallback(async () => {
+
+    try {
+
+      setCargando(true);
+      setError('');
+
+      const token = await obtenerToken();
+
+      if (!token) {
+        throw new Error(
+          'Tu sesión ha expirado. Inicia sesión nuevamente.'
+        );
+      }
+
+      console.log('INICIANDO CONSULTA DE POSTULACIONES...');
+
+      const respuesta = await obtenerPostulaciones(token);
+
+      console.log(
+        'POSTULACIONES RECIBIDAS:',
+        JSON.stringify(respuesta, null, 2)
+      );
+
+      const datos = Array.isArray(respuesta?.datos)
+        ? respuesta.datos
+        : [];
+
+      const adaptadas: Postulacion[] = datos.map((item: any) => {
+
+        const estadoOriginal = String(
+          item.estado || ''
+        ).toLowerCase();
+
+        let estado: EstadoPostulacion = 'En proceso';
+
+        if (estadoOriginal === 'entrevista') {
+          estado = 'Entrevista';
+        } else if (
+          [
+            'finalizada',
+            'rechazada',
+            'contratada',
+            'cancelada',
+            'completada',
+          ].includes(estadoOriginal)
+        ) {
+          estado = 'Finalizada';
+        }
+
+        const historial = Array.isArray(item.historial)
+          ? item.historial
+          : [];
+
+        const ultimoHistorial =
+          historial.length > 0
+            ? historial[historial.length - 1]
+            : null;
+
+        return {
+          id: String(item.id),
+          vacanteId: Number(item.vacanteId),
+
+          puesto: item.puesto || 'Puesto sin especificar',
+
+          empresa: item.empresa || 'Empresa no especificada',
+
+          descripcion:
+            ultimoHistorial?.descripcion ||
+            'Tu solicitud está en seguimiento.',
+
+          estado,
+
+          fecha: item.fecha || '',
+
+          icono: 'briefcase-outline',
+
+          datosVacante: {
+            ...item,
+            id: String(item.vacanteId),
+          },
+        };
+      });
+
+      setPostulaciones(adaptadas);
+
+      console.log(
+        'RESULTADO DE MIS POSTULACIONES:',
+        JSON.stringify(adaptadas, null, 2)
+      );
+
+    } catch (error: any) {
+
+      console.log(
+        'ERROR AL CARGAR POSTULACIONES:',
+        error.message
+      );
+
+      setError(
+        error.message ||
+        'No se pudieron cargar tus postulaciones.'
+      );
+
+    } finally {
+
+      setCargando(false);
+
+    }
+
   }, []);
 
-  // FILTRAR POSTULACIONES
+  // ACTUALIZAR AL ENTRAR A LA PANTALLA
+
+  useFocusEffect(
+    useCallback(() => {
+      cargarPostulaciones();
+    }, [cargarPostulaciones])
+  );
+
+  // --------------------------------------------------
+  // FILTROS
+  // --------------------------------------------------
+
   const postulacionesFiltradas = useMemo(() => {
+
     if (filtro === 'Todas') {
-      return POSTULACIONES;
+      return postulaciones;
     }
 
     if (filtro === 'En proceso') {
-      return POSTULACIONES.filter(
+      return postulaciones.filter(
         item =>
           item.estado === 'En proceso' ||
           item.estado === 'Entrevista'
       );
     }
 
-    return POSTULACIONES.filter(
+    return postulaciones.filter(
       item => item.estado === 'Finalizada'
     );
-  }, [filtro]);
 
-  // CONSULTAR POSTULACIÓN
-  const consultarPostulacion = useCallback(
-    (postulacion: Postulacion) => {
-      Alert.alert(
-        postulacion.puesto,
-        `Empresa: ${postulacion.empresa}\n\nEstado: ${postulacion.estado}\n\nFecha de postulación: ${postulacion.fecha}\n\n${postulacion.descripcion}.`
-      );
-    },
-    []
-  );
+  }, [filtro, postulaciones]);
 
   // --------------------------------------------------
-  // ENCABEZADO
+  // ABRIR DETALLES
   // --------------------------------------------------
 
-  const encabezadoLista = (
-    <View>
+  const consultarPostulacion = (postulacion: Postulacion) => {
 
-      {/* TÍTULO */}
-      <View style={styles.titleContainer}>
-        <Text
-          style={[
-            styles.title,
-            {
-              color: colores.texto,
-              fontSize: 24 * escala,
-            },
-          ]}
-        >
-          Mis postulaciones
-        </Text>
+    navigation.navigate('DetalleVacante', {
+      vacante: {
+        ...postulacion.datosVacante,
+        id: String(postulacion.vacanteId),
+      },
+      desdePostulaciones: true,
+    });
 
-        <Text
-          style={[
-            styles.subtitle,
-            {
-              color: colores.secundario,
-              fontSize: 13 * escala,
-            },
-          ]}
-        >
-          Consulta cómo van tus solicitudes.
-        </Text>
-      </View>
+  };
 
-      {/* FILTROS */}
-      <View style={styles.filtersContainer}>
-        {FILTROS.map(item => (
-          <FilterButton
-            key={item}
-            nombre={item}
-            seleccionado={filtro === item}
-            colores={colores}
-            escala={escala}
-            onPress={seleccionarFiltro}
+  // --------------------------------------------------
+  // CONTENIDO VACÍO, CARGANDO O ERROR
+  // --------------------------------------------------
+
+  const contenidoVacio = () => {
+
+    if (cargando) {
+      return (
+        <View style={styles.emptyContainer}>
+
+          <Ionicons
+            name="hourglass-outline"
+            size={45}
+            color={colores.icono}
           />
-        ))}
-      </View>
 
-    </View>
-  );
+          <Text
+            style={[
+              styles.emptyTitle,
+              texto(17),
+              { color: colores.texto },
+            ]}
+          >
+            Cargando tus postulaciones...
+          </Text>
 
-  // --------------------------------------------------
-  // TARJETA SIGUIENTE PASO
-  // --------------------------------------------------
+          <Text
+            style={[
+              styles.emptyText,
+              texto(14),
+              { color: colores.secundario },
+            ]}
+          >
+            Estamos consultando tus solicitudes.
+          </Text>
 
-  const siguientePaso = (
-    <View
-      style={[
-        styles.nextStepCard,
-        {
-          backgroundColor: colores.tarjeta,
-          borderColor: colores.borde,
-        },
-      ]}
-    >
-      <View style={styles.nextStepHeader}>
+        </View>
+      );
+    }
+
+    if (error) {
+      return (
+        <View style={styles.emptyContainer}>
+
+          <Ionicons
+            name="cloud-offline-outline"
+            size={45}
+            color={colores.secundario}
+          />
+
+          <Text
+            style={[
+              styles.emptyTitle,
+              texto(17),
+              { color: colores.texto },
+            ]}
+          >
+            No pudimos cargar tus postulaciones
+          </Text>
+
+          <Text
+            style={[
+              styles.emptyText,
+              texto(14),
+              { color: colores.secundario },
+            ]}
+          >
+            {error}
+          </Text>
+
+          <TouchableOpacity
+            style={[
+              styles.retryButton,
+              { backgroundColor: colores.boton },
+            ]}
+            onPress={cargarPostulaciones}
+            accessibilityRole="button"
+            accessibilityLabel="Reintentar cargar postulaciones"
+          >
+            <Text style={styles.retryButtonText}>
+              Reintentar
+            </Text>
+          </TouchableOpacity>
+
+        </View>
+      );
+    }
+
+    return (
+      <View style={styles.emptyContainer}>
+
         <Ionicons
-          name="information-circle-outline"
-          size={21}
-          color={colores.icono}
+          name="briefcase-outline"
+          size={45}
+          color={colores.secundario}
         />
 
         <Text
           style={[
-            styles.nextStepTitle,
-            {
-              color: colores.texto,
-              fontSize: 16 * escala,
-            },
+            styles.emptyTitle,
+            texto(17),
+            { color: colores.texto },
           ]}
         >
-          Tu siguiente paso
+          No hay postulaciones
         </Text>
+
+        <Text
+          style={[
+            styles.emptyText,
+            texto(14),
+            { color: colores.secundario },
+          ]}
+        >
+          Cuando te postules a una vacante, aparecerá aquí
+          para que puedas consultar su seguimiento.
+        </Text>
+
+      </View>
+    );
+  };
+
+  // --------------------------------------------------
+  // ENCABEZADO DE LA LISTA
+  // --------------------------------------------------
+
+  const encabezado = (
+
+    <View>
+
+      <Text
+        style={[
+          styles.titulo,
+          texto(24),
+          { color: colores.texto },
+        ]}
+      >
+        Mis postulaciones
+      </Text>
+
+      <Text
+        style={[
+          styles.subtitulo,
+          texto(14),
+          { color: colores.secundario },
+        ]}
+      >
+        Consulta el estado de las vacantes a las que te has postulado.
+      </Text>
+
+      {/* RESUMEN */}
+
+      <View
+        style={[
+          styles.resumen,
+          {
+            backgroundColor: colores.tarjeta,
+            borderColor: colores.borde,
+          },
+        ]}
+      >
+
+        <View
+          style={[
+            styles.resumenIcono,
+            { backgroundColor: colores.fondo },
+          ]}
+        >
+          <Ionicons
+            name="document-text-outline"
+            size={27}
+            color={colores.icono}
+          />
+        </View>
+
+        <View>
+
+          <Text
+            style={[
+              styles.resumenNumero,
+              texto(22),
+              { color: colores.texto },
+            ]}
+          >
+            {postulaciones.length}
+          </Text>
+
+          <Text
+            style={[
+              styles.resumenTexto,
+              texto(12),
+              { color: colores.secundario },
+            ]}
+          >
+            Postulaciones registradas
+          </Text>
+
+        </View>
+
       </View>
 
+      {/* FILTROS */}
+
       <Text
         style={[
-          styles.nextStepDescription,
-          {
-            color: colores.secundario,
-            fontSize: 13 * escala,
-          },
+          styles.seccionTitulo,
+          texto(17),
+          { color: colores.texto },
         ]}
       >
-        Revisa el estado de una solicitud para conocer más detalles.
+        Mis solicitudes
       </Text>
+
+      <View style={styles.filtros}>
+
+        {FILTROS.map(opcion => (
+
+          <FilterButton
+            key={opcion}
+            filtro={opcion}
+            seleccionado={filtro === opcion}
+            colores={colores}
+            escala={escala}
+            onPress={() => setFiltro(opcion)}
+          />
+
+        ))}
+
+      </View>
+
     </View>
   );
 
   // --------------------------------------------------
-  // SIN RESULTADOS
-  // --------------------------------------------------
-
-  const contenidoVacio = (
-    <View style={styles.emptyContainer}>
-      <Ionicons
-        name="document-text-outline"
-        size={45}
-        color={colores.secundario}
-      />
-
-      <Text
-        style={[
-          styles.emptyTitle,
-          {
-            color: colores.texto,
-            fontSize: 17 * escala,
-          },
-        ]}
-      >
-        No hay postulaciones
-      </Text>
-
-      <Text
-        style={[
-          styles.emptyDescription,
-          {
-            color: colores.secundario,
-            fontSize: 13 * escala,
-          },
-        ]}
-      >
-        Cuando te postules a una vacante, aparecerá aquí.
-      </Text>
-    </View>
-  );
-
-  // --------------------------------------------------
-  // RENDER
+  // RENDER PRINCIPAL
   // --------------------------------------------------
 
   return (
+
     <SafeAreaView
       style={[
         styles.safeArea,
         { backgroundColor: colores.fondo },
       ]}
     >
+
       <StatusBar
         barStyle={oscuro ? 'light-content' : 'dark-content'}
       />
 
-      <View style={styles.container}>
+      <View
+        style={[
+          styles.container,
+          { backgroundColor: colores.fondo },
+        ]}
+      >
 
-        {/* ENCABEZADO SUPERIOR */}
+        {/* ENCABEZADO */}
+
         <View style={styles.header}>
 
-          {/* LOGO */}
-          <View style={styles.logoContainer}>
+          <View style={styles.logoSection}>
 
-            <View style={styles.logoMark}>
+            <View style={styles.logo}>
 
               <View
                 style={[
-                  styles.logoHead,
+                  styles.logoCabeza,
                   { backgroundColor: colores.texto },
                 ]}
               />
 
               <View
                 style={[
-                  styles.logoHead,
-                  styles.logoHeadRight,
-                  { backgroundColor: colores.texto },
+                  styles.logoCabeza,
+                  {
+                    backgroundColor: colores.texto,
+                    left: undefined,
+                    right: 3,
+                  },
                 ]}
               />
 
               <View
                 style={[
-                  styles.logoBody,
+                  styles.logoCuerpo,
                   { borderColor: colores.texto },
                 ]}
               />
@@ -537,55 +844,99 @@ export default function Postulaciones() {
 
           </View>
 
-          {/* ACCESIBILIDAD */}
-          <View style={styles.headerActions}>
-            <Accesibilidad variant="login" />
-          </View>
+        </View>
+
+        {/* NOTIFICACIONES + ACCESIBILIDAD */}
+
+        <View style={styles.actionsRow}>
+
+          <TouchableOpacity
+            style={[
+              styles.notificationButton,
+              {
+                backgroundColor: colores.campo,
+                borderColor: colores.borde,
+              },
+            ]}
+            onPress={() =>
+              Alert.alert(
+                'Notificaciones',
+                'Aquí aparecerán tus notificaciones.'
+              )
+            }
+            accessibilityRole="button"
+            accessibilityLabel="Notificaciones"
+          >
+
+            <Ionicons
+              name="notifications-outline"
+              size={21}
+              color={colores.icono}
+            />
+
+            <Text
+              style={[
+                styles.notificationText,
+                texto(14),
+                { color: colores.texto },
+              ]}
+            >
+              Notificaciones
+            </Text>
+
+            <View
+              style={[
+                styles.notificationBadge,
+                { backgroundColor: colores.boton },
+              ]}
+            >
+              <Text style={styles.badgeText}>0</Text>
+            </View>
+
+          </TouchableOpacity>
+
+          <Accesibilidad variant="login" />
 
         </View>
 
-        {/* LISTA DE POSTULACIONES */}
+        {/* CONTENIDO DE POSTULACIONES */}
+
         <FlatList
           data={postulacionesFiltradas}
           keyExtractor={item => item.id}
-
           renderItem={({ item }) => (
+
             <ApplicationCard
-              postulacion={item}
+              item={item}
               colores={colores}
               escala={escala}
-              onPress={consultarPostulacion}
+              onPress={() => consultarPostulacion(item)}
             />
+
           )}
-
-          ListHeaderComponent={encabezadoLista}
-
+          ListHeaderComponent={encabezado}
           ListEmptyComponent={contenidoVacio}
-
-          ListFooterComponent={
-            postulacionesFiltradas.length > 0
-              ? siguientePaso
-              : undefined
-          }
-
-          contentContainerStyle={styles.listContent}
-
+          contentContainerStyle={[
+            styles.lista,
+            {
+              paddingBottom: 125 + insets.bottom,
+            },
+          ]}
           showsVerticalScrollIndicator={false}
-
-          initialNumToRender={5}
-          maxToRenderPerBatch={5}
-          windowSize={5}
         />
 
         {/* NAVEGACIÓN INFERIOR */}
+
         <NavegacionInferior
           activa="Postulaciones"
           colores={colores}
-          escala={escala}
+          escala={tamañoTexto}
         />
 
       </View>
+
     </SafeAreaView>
+
   );
 }
 
@@ -604,29 +955,26 @@ const styles = StyleSheet.create({
   },
 
   // ENCABEZADO
+
   header: {
-    paddingHorizontal: 18,
-    paddingTop: 30,
-    paddingBottom: 8,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    paddingHorizontal: 24,
+    paddingTop: 20,
   },
 
-  logoContainer: {
+  logoSection: {
     flexDirection: 'row',
     alignItems: 'center',
-    transform: [{ translateY: 12 }],
+    marginTop: 16,
   },
 
-  logoMark: {
+  logo: {
     width: 38,
     height: 35,
     position: 'relative',
     marginRight: 8,
   },
 
-  logoHead: {
+  logoCabeza: {
     position: 'absolute',
     width: 11,
     height: 11,
@@ -635,12 +983,7 @@ const styles = StyleSheet.create({
     top: 1,
   },
 
-  logoHeadRight: {
-    left: undefined,
-    right: 3,
-  },
-
-  logoBody: {
+  logoCuerpo: {
     position: 'absolute',
     width: 34,
     height: 20,
@@ -657,125 +1000,222 @@ const styles = StyleSheet.create({
     fontWeight: '800',
   },
 
-  headerActions: {
+  // ACCIONES SUPERIORES
+
+  actionsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    transform: [{ translateY: 2 }],
+    justifyContent: 'space-between',
+    paddingHorizontal: 24,
+    marginTop: 10,
+    marginBottom: 10,
+  },
+
+  notificationButton: {
+    minHeight: 48,
+    borderRadius: 25,
+    borderWidth: 1,
+    paddingHorizontal: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    position: 'relative',
+    marginTop: 20,
+  },
+
+  notificationText: {
+    fontWeight: '700',
+    marginLeft: 9,
+  },
+
+  notificationBadge: {
+    position: 'absolute',
+    right: -4,
+    top: -6,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  badgeText: {
+    color: '#FFFFFF',
+    fontSize: 11,
+    fontWeight: '800',
   },
 
   // LISTA
-  listContent: {
-    paddingHorizontal: 18,
-    paddingTop: 10,
-    paddingBottom: 25,
+
+  lista: {
+    paddingHorizontal: 24,
+    paddingTop: 8,
     flexGrow: 1,
   },
 
-  // TÍTULO
-  titleContainer: {
-    marginTop: 8,
-    marginBottom: 18,
-  },
-
-  title: {
+  titulo: {
     fontWeight: '800',
-    marginBottom: 5,
+    marginBottom: 7,
   },
 
-  subtitle: {
-    lineHeight: 20,
+  subtitulo: {
+    lineHeight: 21,
+    marginBottom: 20,
+  },
+
+  // RESUMEN
+
+  resumen: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 17,
+    borderRadius: 20,
+    borderWidth: 1,
+    marginBottom: 25,
+    elevation: 3,
+    shadowColor: '#394665',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.07,
+    shadowRadius: 7,
+  },
+
+  resumenIcono: {
+    width: 52,
+    height: 52,
+    borderRadius: 14,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 15,
+  },
+
+  resumenNumero: {
+    fontWeight: '800',
+  },
+
+  resumenTexto: {
+    marginTop: 2,
+  },
+
+  seccionTitulo: {
+    fontWeight: '800',
+    marginBottom: 13,
   },
 
   // FILTROS
-  filtersContainer: {
+
+  filtros: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 8,
-    marginBottom: 16,
+    gap: 9,
+    marginBottom: 15,
   },
 
-  filterButton: {
-    minHeight: 42,
+  filtroBoton: {
+    paddingVertical: 10,
     paddingHorizontal: 15,
     borderRadius: 22,
     borderWidth: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
+  },
+
+  filtroTexto: {
+    fontWeight: '700',
   },
 
   // TARJETAS
-  applicationCard: {
-    minHeight: 78,
-    borderRadius: 15,
-    borderBottomWidth: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    paddingHorizontal: 10,
-    gap: 10,
+
+  tarjeta: {
+    borderRadius: 20,
+    borderWidth: 1,
+    padding: 16,
+    marginBottom: 14,
+    elevation: 3,
+    shadowColor: '#394665',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.07,
+    shadowRadius: 7,
   },
 
-  applicationIcon: {
-    width: 42,
-    height: 42,
+  tarjetaSuperior: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+
+  iconoContenedor: {
+    width: 48,
+    height: 48,
     borderRadius: 13,
     justifyContent: 'center',
     alignItems: 'center',
+    marginRight: 12,
   },
 
-  applicationInfo: {
+  informacion: {
     flex: 1,
-    justifyContent: 'center',
   },
 
-  applicationTitle: {
+  puesto: {
     fontWeight: '800',
     marginBottom: 4,
   },
 
-  applicationSubtitle: {
+  empresa: {
+    fontWeight: '500',
+  },
+
+  divisor: {
+    height: 1,
+    marginVertical: 14,
+  },
+
+  tarjetaInferior: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+
+  descripcionContenedor: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+
+  descripcion: {
+    flex: 1,
     lineHeight: 17,
   },
 
-  statusContainer: {
-    alignItems: 'flex-end',
-    justifyContent: 'center',
-    gap: 4,
-    maxWidth: 95,
-  },
-
-  statusText: {
-    fontWeight: '700',
-    textAlign: 'right',
-  },
-
-  // SIGUIENTE PASO
-  nextStepCard: {
-    borderRadius: 19,
-    borderWidth: 1,
-    padding: 17,
-    marginTop: 18,
-  },
-
-  nextStepHeader: {
+  estadoContenedor: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    marginBottom: 9,
+    borderWidth: 1,
+    borderRadius: 20,
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+    gap: 5,
   },
 
-  nextStepTitle: {
-    fontWeight: '800',
+  puntoEstado: {
+    width: 7,
+    height: 7,
+    borderRadius: 5,
   },
 
-  nextStepDescription: {
-    lineHeight: 21,
+  estadoTexto: {
+    fontWeight: '700',
   },
 
-  // SIN RESULTADOS
+  fecha: {
+    fontSize: 11,
+    marginTop: 13,
+  },
+
+  // ESTADOS VACÍOS
+
   emptyContainer: {
     alignItems: 'center',
-    paddingVertical: 45,
+    justifyContent: 'center',
+    paddingVertical: 35,
     paddingHorizontal: 20,
   },
 
@@ -785,10 +1225,26 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 
-  emptyDescription: {
+  emptyText: {
     textAlign: 'center',
     lineHeight: 20,
-    marginTop: 6,
+    marginTop: 7,
+  },
+
+  retryButton: {
+    minHeight: 42,
+    borderRadius: 22,
+    paddingHorizontal: 20,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: 15,
+  },
+
+  retryButtonText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '800',
   },
 
 });
+

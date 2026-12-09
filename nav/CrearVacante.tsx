@@ -34,42 +34,72 @@ const COLORES = {
   verde: '#26845B',
 };
 
+
 const geocodificarDireccion = async (direccion: string) => {
-  const consulta = encodeURIComponent(direccion);
+  const consultas = [
+    direccion,
+    'Lomas de San Agustín, 45650, Tlajomulco de Zúñiga, Jalisco, México',
+    '45650, Tlajomulco de Zúñiga, Jalisco, México',
+  ];
 
-  const respuesta = await fetch(
-    `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${consulta}`,
-    {
-      headers: {
-        Accept: 'application/json',
-      },
+  for (const consultaTexto of consultas) {
+    try {
+      console.log('INTENTANDO BUSCAR:', consultaTexto);
+
+      const consulta = encodeURIComponent(consultaTexto);
+
+      const respuesta = await fetch(
+        `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=mx&q=${consulta}`,
+        {
+          headers: {
+            Accept: 'application/json',
+            'Accept-Language': 'es',
+          },
+        }
+      );
+
+      if (!respuesta.ok) {
+        console.log('ERROR DE NOMINATIM:', respuesta.status);
+        continue;
+      }
+
+      const resultados = await respuesta.json();
+
+      console.log('RESULTADOS ENCONTRADOS:', resultados);
+
+      if (Array.isArray(resultados) && resultados.length > 0) {
+        const resultado = resultados[0];
+
+        const latitud = Number(resultado.lat);
+        const longitud = Number(resultado.lon);
+
+        if (
+          Number.isFinite(latitud) &&
+          Number.isFinite(longitud)
+        ) {
+          console.log('UBICACIÓN ENCONTRADA:', {
+            nombre: resultado.display_name,
+            latitud,
+            longitud,
+            tipo: resultado.type,
+          });
+
+          return {
+            latitud,
+            longitud,
+          };
+        }
+      }
+    } catch (error) {
+      console.log('ERROR EN LA CONSULTA:', error);
     }
+  }
+
+  throw new Error(
+    'No encontramos la ubicación. Verifica la dirección o intenta con otra referencia.'
   );
-
-  if (!respuesta.ok) {
-    throw new Error('No se pudo consultar la ubicación.');
-  }
-
-  const resultados = await respuesta.json();
-
-  if (!Array.isArray(resultados) || resultados.length === 0) {
-    throw new Error(
-      'No encontramos esa dirección. Revisa que esté escrita correctamente.'
-    );
-  }
-
-  const latitud = Number(resultados[0].lat);
-  const longitud = Number(resultados[0].lon);
-
-  if (!Number.isFinite(latitud) || !Number.isFinite(longitud)) {
-    throw new Error('No se pudieron obtener las coordenadas de la dirección.');
-  }
-
-  return {
-    latitud,
-    longitud,
-  };
 };
+
 
 export default function CrearVacante({ navigation }: Props) {
   const [puesto, setPuesto] = useState('');
@@ -108,6 +138,12 @@ export default function CrearVacante({ navigation }: Props) {
 
         const respuesta = await obtenerPerfilEmpresa(token);
 
+        // Mostrar toda la información que devuelve el backend
+        console.log(
+          'PERFIL COMPLETO DE EMPRESA:',
+          JSON.stringify(respuesta, null, 2)
+        );
+
         if (!activo) return;
 
         const direccion =
@@ -115,9 +151,13 @@ export default function CrearVacante({ navigation }: Props) {
           respuesta?.datos?.direccion ||
           '';
 
-        setDireccionRegistrada(direccion.trim());
+        setDireccionRegistrada(
+          typeof direccion === 'string' ? direccion.trim() : ''
+        );
 
-        if (!direccion.trim()) {
+        console.log('DIRECCIÓN RECUPERADA:', direccion);
+
+        if (!direccion || !direccion.trim()) {
           setUsarOtraDireccion(true);
         }
       } catch (error: any) {
@@ -284,9 +324,18 @@ export default function CrearVacante({ navigation }: Props) {
         longitud: number;
       } | null = null;
 
+      // Buscar coordenadas cuando la vacante no es remota
       if (modalidad !== 'Remoto') {
+        const direccionCompleta =
+          `${direccionSeleccionada.trim()}, México`;
+
+        console.log(
+          'DIRECCIÓN QUE SE BUSCARÁ:',
+          direccionCompleta
+        );
+
         coordenadas = await geocodificarDireccion(
-          `${direccionSeleccionada.trim()}, México`
+          direccionCompleta
         );
       }
 
@@ -297,23 +346,24 @@ export default function CrearVacante({ navigation }: Props) {
         jornada,
         contrato,
         salarioMinimo: minimo,
-        salarioMaximo: maximo,
-
+        salarioMaximo,
         direccion:
           modalidad === 'Remoto'
             ? ''
             : direccionSeleccionada.trim(),
-
         latitud: coordenadas?.latitud ?? null,
         longitud: coordenadas?.longitud ?? null,
-
         descripcion: descripcion.trim(),
         requisitos: requisitos.trim(),
         prestaciones: prestaciones.trim(),
         inclusion: inclusion.trim(),
       };
 
+      console.log('DATOS ENVIADOS A LA VACANTE:', datos);
+
       const respuesta = await enviarVacante(token, datos);
+
+      console.log('RESPUESTA AL PUBLICAR:', respuesta);
 
       if (!respuesta || respuesta.error || respuesta.success === false) {
         throw new Error(
@@ -807,4 +857,3 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
 });
-

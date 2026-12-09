@@ -1,4 +1,5 @@
-import React, { useMemo, useState } from 'react';
+
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   SafeAreaView,
   View,
@@ -9,6 +10,8 @@ import {
   ScrollView,
   StatusBar,
   Alert,
+  ActivityIndicator,
+  Keyboard,
 } from 'react-native';
 
 import { Ionicons } from '@react-native-vector-icons/ionicons';
@@ -20,6 +23,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useNavigation } from '@react-navigation/native';
 import NavegacionInferior from '../components/NavegacionInferior';
+import { obtenerVacantes } from './api';
+import { useVacantesGuardadas } from '../context/VacantesGuardadasContext';
 
 type Vacante = {
   id: string;
@@ -27,6 +32,11 @@ type Vacante = {
   empresa: string;
   ubicacion: string;
   salario: string;
+  descripcion: string;
+  modalidad: string;
+  jornada: string;
+  contrato: string;
+  estadoVacante: string;
 };
 
 export default function Inicio() {
@@ -36,15 +46,66 @@ export default function Inicio() {
   const tema = useTemaAccesibilidad();
   const tamañoTexto = useTamañoTexto();
 
+  const {
+    estaGuardada,
+    guardarVacante,
+    quitarVacante,
+  } = useVacantesGuardadas();
+
   const oscuro = tema === 'oscuro';
 
   const [busqueda, setBusqueda] = useState('');
-  const [capacitacionAbierta, setCapacitacionAbierta] = useState(true);
-  const [actividadAbierta, setActividadAbierta] = useState(true);
 
-  // Por ahora no hay vacantes.
-  // Después este arreglo será reemplazado por los datos del backend.
-  const vacantes: Vacante[] = [];
+  // Vacantes obtenidas desde la API
+  const [vacantes, setVacantes] = useState<Vacante[]>([]);
+  const [cargando, setCargando] = useState(true);
+  const [errorCarga, setErrorCarga] = useState('');
+
+  // Consultar las vacantes públicas
+  const cargarVacantes = async () => {
+    try {
+      setCargando(true);
+      setErrorCarga('');
+
+      const respuesta: any = await obtenerVacantes();
+
+      if (!Array.isArray(respuesta.datos)) {
+        throw new Error(
+          'La respuesta del servidor no contiene una lista de vacantes.'
+        );
+      }
+
+      const vacantesRecibidas: Vacante[] = respuesta.datos.map(
+        (item: any) => ({
+          id: String(item.id),
+          puesto: String(item.puesto || 'Puesto sin especificar'),
+          empresa: String(item.empresa || 'Empresa no especificada'),
+          ubicacion: String(item.ubicacion || 'Ubicación no especificada'),
+          salario: String(item.salario || 'Salario no especificado'),
+          descripcion: String(item.descripcion || ''),
+          modalidad: String(item.modalidad || ''),
+          jornada: String(item.jornada || ''),
+          contrato: String(item.contrato || ''),
+          estadoVacante: String(item.estadoVacante || 'Disponible'),
+        })
+      );
+
+      setVacantes(vacantesRecibidas);
+    } catch (error: any) {
+      console.log('ERROR AL CARGAR VACANTES:', error);
+
+      setErrorCarga(
+        error.message || 'No se pudieron cargar las vacantes.'
+      );
+    } finally {
+      setCargando(false);
+    }
+  };
+
+  // Cargar vacantes al entrar a Inicio
+  useEffect(() => {
+    cargarVacantes();
+  }, []);
 
   const colores = oscuro
     ? {
@@ -62,24 +123,25 @@ export default function Inicio() {
         tarjetaSecundaria: '#394665',
       }
     : {
-  fondo: '#F1F3F7',
-  tarjeta: '#FFFFFF',
-  campo: '#FFFFFF',
-  boton: '#405078',
-  texto: '#1E293B',
-  secundario: '#64748B',
-  borde: '#D5DCE8',
-  icono: '#405078',
-  acento: '#405078',
-  morado: '#405078',
-  barra: '#F1F3F7',
-  tarjetaSecundaria: '#FFFFFF',
-};
+        fondo: '#F1F3F7',
+        tarjeta: '#FFFFFF',
+        campo: '#FFFFFF',
+        boton: '#405078',
+        texto: '#1E293B',
+        secundario: '#64748B',
+        borde: '#D5DCE8',
+        icono: '#405078',
+        acento: '#405078',
+        morado: '#405078',
+        barra: '#F1F3F7',
+        tarjetaSecundaria: '#FFFFFF',
+      };
 
   const texto = (tamaño: number) => ({
     fontSize: tamaño * tamañoTexto,
   });
 
+  // Filtrar las vacantes según la búsqueda
   const vacantesFiltradas = useMemo(() => {
     const textoBusqueda = busqueda.trim().toLowerCase();
 
@@ -95,15 +157,42 @@ export default function Inicio() {
   }, [busqueda, vacantes]);
 
   const buscar = () => {
-    // Por ahora solamente actualizamos la búsqueda.
-    // Después aquí podremos consultar el backend.
+    Keyboard.dismiss();
   };
 
+  // Abrir el detalle de una vacante
   const verVacante = (vacante: Vacante) => {
-    Alert.alert(
-      vacante.puesto,
-      `${vacante.empresa}\n${vacante.ubicacion}\n${vacante.salario}`
-    );
+    navigation.navigate('DetalleVacante', {
+      vacante,
+    });
+  };
+
+  // Guardar o quitar una vacante
+  const alternarGuardada = async (vacante: Vacante) => {
+    try {
+      if (estaGuardada(vacante.id)) {
+        await quitarVacante(vacante.id);
+
+        Alert.alert(
+          'Vacante eliminada',
+          'La vacante se quitó de tus guardadas.'
+        );
+      } else {
+        await guardarVacante(vacante);
+
+        Alert.alert(
+          'Vacante guardada',
+          'Puedes encontrarla en tu sección de vacantes guardadas.'
+        );
+      }
+    } catch (error) {
+      console.log('ERROR AL ACTUALIZAR VACANTE GUARDADA:', error);
+
+      Alert.alert(
+        'Error',
+        'No se pudo actualizar tu lista de vacantes guardadas.'
+      );
+    }
   };
 
   return (
@@ -123,14 +212,10 @@ export default function Inicio() {
           { backgroundColor: colores.fondo },
         ]}
       >
-
         {/* ENCABEZADO */}
         <View style={styles.header}>
-
           <View style={styles.logoSection}>
-
             <View style={styles.logo}>
-
               <View
                 style={[
                   styles.logoCabeza,
@@ -155,7 +240,6 @@ export default function Inicio() {
                   { borderColor: colores.texto },
                 ]}
               />
-
             </View>
 
             <Text
@@ -166,14 +250,11 @@ export default function Inicio() {
             >
               IncluJobs
             </Text>
-
           </View>
-
         </View>
 
         {/* NOTIFICACIONES + ACCESIBILIDAD */}
         <View style={styles.actionsRow}>
-
           <TouchableOpacity
             style={[
               styles.notificationButton,
@@ -191,7 +272,6 @@ export default function Inicio() {
             accessibilityRole="button"
             accessibilityLabel="Notificaciones"
           >
-
             <Ionicons
               name="notifications-outline"
               size={21}
@@ -216,11 +296,9 @@ export default function Inicio() {
             >
               <Text style={styles.badgeText}>0</Text>
             </View>
-
           </TouchableOpacity>
 
           <Accesibilidad variant="login" />
-
         </View>
 
         {/* CONTENIDO */}
@@ -234,7 +312,6 @@ export default function Inicio() {
           ]}
           showsVerticalScrollIndicator={false}
         >
-
           {/* TARJETA DE EMPLEOS */}
           <View
             style={[
@@ -245,10 +322,8 @@ export default function Inicio() {
               },
             ]}
           >
-
             {/* TITULO */}
             <View style={styles.jobsHeader}>
-
               <Text
                 style={[
                   styles.jobsTitle,
@@ -264,18 +339,14 @@ export default function Inicio() {
                   styles.jobsButton,
                   { backgroundColor: colores.boton },
                 ]}
-                onPress={() =>
-                  Alert.alert(
-                    'Vacantes',
-                    'Aquí aparecerán todas las vacantes disponibles.'
-                  )
-                }
+                onPress={cargarVacantes}
+                accessibilityRole="button"
+                accessibilityLabel="Actualizar vacantes"
               >
                 <Text style={styles.jobsButtonText}>
                   Ver vacantes
                 </Text>
               </TouchableOpacity>
-
             </View>
 
             {/* BUSCADOR */}
@@ -288,7 +359,6 @@ export default function Inicio() {
                 },
               ]}
             >
-
               <Ionicons
                 name="search-outline"
                 size={23}
@@ -307,6 +377,7 @@ export default function Inicio() {
                 placeholderTextColor={colores.secundario}
                 returnKeyType="search"
                 onSubmitEditing={buscar}
+                accessibilityLabel="Buscar vacantes por puesto, empresa o ubicación"
               />
 
               <TouchableOpacity
@@ -320,12 +391,10 @@ export default function Inicio() {
                   Buscar
                 </Text>
               </TouchableOpacity>
-
             </View>
 
-            {/* FILTROS */}
+            {/* GUARDADAS Y FILTROS */}
             <View style={styles.filtersRow}>
-
               <TouchableOpacity
                 style={[
                   styles.filterButton,
@@ -334,14 +403,10 @@ export default function Inicio() {
                     borderColor: colores.borde,
                   },
                 ]}
-                onPress={() =>
-                  Alert.alert(
-                    'Guardadas',
-                    'Aquí aparecerán las vacantes que guardes.'
-                  )
-                }
+                onPress={() => navigation.navigate('Guardadas')}
+                accessibilityRole="button"
+                accessibilityLabel="Ver vacantes guardadas"
               >
-
                 <Ionicons
                   name="bookmark-outline"
                   size={18}
@@ -357,7 +422,6 @@ export default function Inicio() {
                 >
                   Guardadas
                 </Text>
-
               </TouchableOpacity>
 
               <TouchableOpacity
@@ -371,11 +435,12 @@ export default function Inicio() {
                 onPress={() =>
                   Alert.alert(
                     'Filtros',
-                    'Aquí podrás filtrar las vacantes por ubicación, salario, modalidad y más.'
+                    'Próximamente podrás filtrar las vacantes por ubicación, salario, modalidad, jornada y contrato.'
                   )
                 }
+                accessibilityRole="button"
+                accessibilityLabel="Filtrar vacantes"
               >
-
                 <Ionicons
                   name="filter-outline"
                   size={18}
@@ -391,9 +456,7 @@ export default function Inicio() {
                 >
                   Filtros
                 </Text>
-
               </TouchableOpacity>
-
             </View>
 
             {/* CONTADOR */}
@@ -404,89 +467,183 @@ export default function Inicio() {
                 { color: colores.texto },
               ]}
             >
-              {vacantesFiltradas.length === 0
-                ? '0 vacantes disponibles'
-                : `${vacantesFiltradas.length} vacantes`}
+              {cargando
+                ? 'Cargando vacantes...'
+                : `${vacantesFiltradas.length} ${
+                    vacantesFiltradas.length === 1
+                      ? 'vacante disponible'
+                      : 'vacantes disponibles'
+                  }`}
             </Text>
 
-            {/* VACANTES */}
-            {vacantesFiltradas.length > 0 ? (
+            {/* ESTADO DE CARGA */}
+            {cargando ? (
+              <View style={styles.emptyContainer}>
+                <ActivityIndicator
+                  size="large"
+                  color={colores.boton}
+                />
 
-              vacantesFiltradas.map(vacante => (
-                <View
-                  key={vacante.id}
+                <Text
                   style={[
-                    styles.jobItem,
-                    {
-                      backgroundColor: colores.tarjetaSecundaria,
-                      borderColor: colores.borde,
-                    },
+                    styles.emptyText,
+                    texto(14),
+                    { color: colores.secundario },
                   ]}
                 >
+                  Estamos buscando vacantes disponibles...
+                </Text>
+              </View>
+            ) : errorCarga ? (
+              /* ERROR DE CONEXIÓN */
+              <View style={styles.emptyContainer}>
+                <Ionicons
+                  name="cloud-offline-outline"
+                  size={42}
+                  color={colores.secundario}
+                />
 
-                  <View style={styles.jobInfo}>
+                <Text
+                  style={[
+                    styles.emptyTitle,
+                    texto(17),
+                    { color: colores.texto },
+                  ]}
+                >
+                  No se pudieron cargar las vacantes
+                </Text>
 
-                    <Text
-                      style={[
-                        styles.jobTitle,
-                        texto(16),
-                        { color: colores.texto },
-                      ]}
-                    >
-                      {vacante.puesto}
-                    </Text>
+                <Text
+                  style={[
+                    styles.emptyText,
+                    texto(14),
+                    { color: colores.secundario },
+                  ]}
+                >
+                  {errorCarga}
+                </Text>
 
-                    <Text
-                      style={[
-                        styles.jobCompany,
-                        texto(13),
-                        { color: colores.secundario },
-                      ]}
-                    >
-                      {vacante.empresa} · {vacante.ubicacion}
-                    </Text>
+                <TouchableOpacity
+                  style={[
+                    styles.retryButton,
+                    { backgroundColor: colores.boton },
+                  ]}
+                  onPress={cargarVacantes}
+                  accessibilityRole="button"
+                  accessibilityLabel="Reintentar cargar vacantes"
+                >
+                  <Text style={styles.jobsButtonText}>
+                    Reintentar
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            ) : vacantesFiltradas.length > 0 ? (
+              /* LISTA DE VACANTES */
+              vacantesFiltradas.map(vacante => {
+                const guardada = estaGuardada(vacante.id);
 
-                    <Text
-                      style={[
-                        styles.jobSalary,
-                        texto(13),
-                        { color: colores.texto },
-                      ]}
-                    >
-                      {vacante.salario}
-                    </Text>
-
-                  </View>
-
-                  <TouchableOpacity
+                return (
+                  <View
+                    key={vacante.id}
                     style={[
-                      styles.viewJobButton,
+                      styles.jobItem,
                       {
-                        backgroundColor: colores.campo,
+                        backgroundColor: colores.tarjetaSecundaria,
                         borderColor: colores.borde,
                       },
                     ]}
-                    onPress={() => verVacante(vacante)}
                   >
+                    <View style={styles.jobInfo}>
+                      <Text
+                        style={[
+                          styles.jobTitle,
+                          texto(16),
+                          { color: colores.texto },
+                        ]}
+                      >
+                        {vacante.puesto}
+                      </Text>
 
-                    <Text
+                      <Text
+                        style={[
+                          styles.jobCompany,
+                          texto(13),
+                          { color: colores.secundario },
+                        ]}
+                      >
+                        {vacante.empresa} · {vacante.ubicacion}
+                      </Text>
+
+                      <Text
+                        style={[
+                          styles.jobSalary,
+                          texto(13),
+                          { color: colores.texto },
+                        ]}
+                      >
+                        {vacante.salario}
+                      </Text>
+                    </View>
+
+                    {/* BOTÓN GUARDAR */}
+                    <TouchableOpacity
                       style={[
-                        styles.viewJobText,
-                        { color: colores.texto },
+                        styles.bookmarkButton,
+                        {
+                          backgroundColor: colores.campo,
+                          borderColor: colores.borde,
+                        },
                       ]}
+                      onPress={() => alternarGuardada(vacante)}
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        guardada
+                          ? `Quitar ${vacante.puesto} de guardadas`
+                          : `Guardar ${vacante.puesto}`
+                      }
+                      accessibilityState={{
+                        selected: guardada,
+                      }}
                     >
-                      Ver vacante
-                    </Text>
+                      <Ionicons
+                        name={
+                          guardada
+                            ? 'bookmark'
+                            : 'bookmark-outline'
+                        }
+                        size={21}
+                        color={colores.morado}
+                      />
+                    </TouchableOpacity>
 
-                  </TouchableOpacity>
-
-                </View>
-              ))
-
+                    {/* VER VACANTE */}
+                    <TouchableOpacity
+                      style={[
+                        styles.viewJobButton,
+                        {
+                          backgroundColor: colores.campo,
+                          borderColor: colores.borde,
+                        },
+                      ]}
+                      onPress={() => verVacante(vacante)}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Ver vacante de ${vacante.puesto}`}
+                    >
+                      <Text
+                        style={[
+                          styles.viewJobText,
+                          { color: colores.texto },
+                        ]}
+                      >
+                        Ver vacante
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                );
+              })
             ) : (
-
+              /* SIN RESULTADOS */
               <View style={styles.emptyContainer}>
-
                 <Ionicons
                   name="briefcase-outline"
                   size={42}
@@ -500,7 +657,9 @@ export default function Inicio() {
                     { color: colores.texto },
                   ]}
                 >
-                  No hay vacantes disponibles
+                  {busqueda.trim()
+                    ? 'No se encontraron resultados'
+                    : 'No hay vacantes disponibles'}
                 </Text>
 
                 <Text
@@ -510,190 +669,27 @@ export default function Inicio() {
                     { color: colores.secundario },
                   ]}
                 >
-                  Las vacantes publicadas por las empresas aparecerán aquí.
+                  {busqueda.trim()
+                    ? 'Intenta buscar con otro puesto, empresa o ubicación.'
+                    : 'Las vacantes publicadas por las empresas aparecerán aquí.'}
                 </Text>
-
-              </View>
-
-            )}
-
-          </View>
-
-          {/* CAPACITACIÓN */}
-          <View
-            style={[
-              styles.sectionCard,
-              {
-                backgroundColor: colores.tarjeta,
-                borderColor: colores.borde,
-              },
-            ]}
-          >
-
-            <TouchableOpacity
-              style={styles.sectionHeader}
-              onPress={() =>
-                setCapacitacionAbierta(!capacitacionAbierta)
-              }
-            >
-
-              <Text
-                style={[
-                  styles.sectionTitle,
-                  texto(18),
-                  { color: colores.texto },
-                ]}
-              >
-                Capacitación
-              </Text>
-
-              <Ionicons
-                name={
-                  capacitacionAbierta
-                    ? 'chevron-up-outline'
-                    : 'chevron-down-outline'
-                }
-                size={22}
-                color={colores.icono}
-              />
-
-            </TouchableOpacity>
-
-            {capacitacionAbierta && (
-              <View style={styles.sectionContent}>
-
-                <Text
-                  style={[
-                    styles.emptyText,
-                    texto(14),
-                    { color: colores.secundario },
-                  ]}
-                >
-                  Aquí aparecerán cursos y capacitaciones disponibles.
-                </Text>
-
-                <TouchableOpacity
-                  onPress={() =>
-                    Alert.alert(
-                      'Capacitación',
-                      'La sección de cursos estará disponible próximamente.'
-                    )
-                  }
-                >
-
-                  <Text
-                    style={[
-                      styles.link,
-                      texto(15),
-                      { color: colores.acento },
-                    ]}
-                  >
-                    Ver cursos
-                  </Text>
-
-                </TouchableOpacity>
-
               </View>
             )}
-
           </View>
-
-          {/* ACTIVIDAD */}
-          <View
-            style={[
-              styles.sectionCard,
-              {
-                backgroundColor: colores.tarjeta,
-                borderColor: colores.borde,
-              },
-            ]}
-          >
-
-            <TouchableOpacity
-              style={styles.sectionHeader}
-              onPress={() =>
-                setActividadAbierta(!actividadAbierta)
-              }
-            >
-
-              <Text
-                style={[
-                  styles.sectionTitle,
-                  texto(18),
-                  { color: colores.texto },
-                ]}
-              >
-                Actividad
-              </Text>
-
-              <Ionicons
-                name={
-                  actividadAbierta
-                    ? 'chevron-up-outline'
-                    : 'chevron-down-outline'
-                }
-                size={22}
-                color={colores.icono}
-              />
-
-            </TouchableOpacity>
-
-            {actividadAbierta && (
-              <View style={styles.sectionContent}>
-
-                <Text
-                  style={[
-                    styles.emptyText,
-                    texto(14),
-                    { color: colores.secundario },
-                  ]}
-                >
-                  Aquí aparecerán tus mensajes, postulaciones y novedades.
-                </Text>
-
-                <TouchableOpacity
-                  onPress={() =>
-                    Alert.alert(
-                      'Actividad',
-                      'Tu actividad aparecerá aquí cuando comiences a utilizar IncluJobs.'
-                    )
-                  }
-                >
-
-                  <Text
-                    style={[
-                      styles.link,
-                      texto(15),
-                      { color: colores.acento },
-                    ]}
-                  >
-                    Ver actividad
-                  </Text>
-
-                </TouchableOpacity>
-
-              </View>
-            )}
-
-          </View>
-
         </ScrollView>
 
+        {/* NAVEGACIÓN INFERIOR */}
         <NavegacionInferior
-  activa="Inicio"
-  colores={colores}
-  escala={tamañoTexto}
-/>
-
-
-
+          activa="Inicio"
+          colores={colores}
+          escala={tamañoTexto}
+        />
       </View>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-
   safeArea: {
     flex: 1,
   },
@@ -711,7 +707,6 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     marginTop: 16,
-  
   },
 
   logo: {
@@ -923,6 +918,16 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
 
+  bookmarkButton: {
+    width: 38,
+    height: 40,
+    borderRadius: 12,
+    borderWidth: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginRight: 7,
+  },
+
   viewJobButton: {
     minHeight: 39,
     borderRadius: 12,
@@ -955,72 +960,12 @@ const styles = StyleSheet.create({
     marginTop: 5,
   },
 
-  sectionCard: {
-    borderRadius: 25,
-    borderWidth: 1,
-    paddingHorizontal: 18,
-    marginBottom: 14,
-    elevation: 3,
-    shadowColor: '#394665',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.07,
-    shadowRadius: 7,
-  },
-
-  sectionHeader: {
-    minHeight: 62,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  retryButton: {
+    minHeight: 42,
+    borderRadius: 22,
+    paddingHorizontal: 20,
+    justifyContent: 'center',
     alignItems: 'center',
+    marginTop: 15,
   },
-
-  sectionTitle: {
-    fontWeight: '800',
-  },
-
-  sectionContent: {
-    paddingBottom: 18,
-  },
-
-  link: {
-    fontWeight: '800',
-    textDecorationLine: 'underline',
-    marginTop: 12,
-  },
-
-  /* BARRA INFERIOR */
-  bottomBar: {
-  height: 62,
-  borderWidth: 1,
-  borderRadius: 22,
-  marginHorizontal: 25,
-  paddingHorizontal: 5,
-  flexDirection: 'row',
-  justifyContent: 'space-around',
-  alignItems: 'center',
-  elevation: 5,
-  shadowColor: '#394665',
-  shadowOffset: { width: 0, height: -2 },
-  shadowOpacity: 0.10,
-  shadowRadius: 5,
-},
-
-bottomItem: {
-  flex: 1,
-  alignItems: 'center',
-  justifyContent: 'center',
-  minHeight: 50,
-},
-
-bottomItemActive: {
-  backgroundColor: '#AAB7D0',
-  borderRadius: 15,
-},
-
-bottomText: {
-  fontWeight: '600',
-  fontSize: 10,
-  marginTop: 2,
-},
-
 });

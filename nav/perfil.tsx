@@ -934,144 +934,146 @@ export default function Perfil() {
     );
   };
 
-  // GUARDAR PERFIL
-  const guardarPerfil = async () => {
-    try {
-      const token = await obtenerToken();
+  
+// GUARDAR PERFIL
+const guardarPerfil = async () => {
+  try {
+    const token = await obtenerToken();
 
-      if (!token) {
-        Alert.alert('Sesión no encontrada', 'Inicia sesión nuevamente.');
-        return;
-      }
+    if (!token) {
+      Alert.alert('Sesión no encontrada', 'Inicia sesión nuevamente.');
+      return;
+    }
 
-      // Separa periodos como "2024 - 2026"
-      const separarPeriodo = (periodo: string) => {
-        const partes = periodo.split(/\s*-\s*/);
-
-        return {
-          start: partes[0] ?? '',
-          end: partes[1] ?? '',
-        };
-      };
-
-      const datosAPI = {
-        // Datos personales
-        fullName: datos.nombre.trim(),
-        phone: datos.telefono.trim(),
-        city: datos.ciudad.trim(),
-        state: datos.estado.trim(),
-        postalCode: datos.codigoPostal.trim(),
-        professionalHeadline: datos.titular.trim(),
-        professionalSummary: datos.resumen.trim(),
-
-        // Contacto
-        contactMethods: contactos,
-
-        // Habilidades
-        skills: tecnicas,
-        habilidadesPersonalizadas: personales,
-
-        // Idiomas
-        idiomas: idiomas.map(item => ({
-          language: item.titulo,
-          level: item.subtitulo,
-        })),
-
-        // Experiencia
-        experiencia: experiencias.map(item => ({
-          position: item.titulo,
-          organization: item.subtitulo,
-          type: '',
-          ...separarPeriodo(item.periodo),
-          achievements: '',
-        })),
-
-        // Educación
-        educacion: educacion.map(item => ({
-          program: item.titulo,
-          institution: item.subtitulo,
-          ...separarPeriodo(item.periodo),
-          details: '',
-        })),
-
-        // Accesibilidad
-        disabilityTypes: tiposAccesibilidad,
-        adaptaciones: adaptaciones,
-        disabilityVisibility: compartirAdaptaciones
-          ? ['Compartir']
-          : [],
-      };
-
-      // Primero guardar los datos del perfil
-      await actualizarPerfil(token, datosAPI);
-
-      // Crear respaldo con los datos que ya se guardaron
-      // Si falla la operación del PDF, estos datos seguirán guardados.
-      const respaldoActual: ProfileSnapshot = {
-        datos: { ...datos },
-        contactos: [...contactos],
-        tecnicas: [...tecnicas],
-        personales: [...personales],
-        idiomas: idiomas.map(item => ({ ...item })),
-        experiencias: experiencias.map(item => ({ ...item })),
-        educacion: educacion.map(item => ({ ...item })),
-        tiposAccesibilidad: [...tiposAccesibilidad],
-        adaptaciones: [...adaptaciones],
-        compartirAdaptaciones,
-        curriculumGuardado,
-      };
-
-      setRespaldo(respaldoActual);
-
-      // Subir o eliminar currículum si corresponde
-      try {
-        if (curriculumSeleccionado) {
-          await subirArchivoPerfil(token, curriculumSeleccionado);
-
-          setCurriculumGuardado(curriculumSeleccionado.name);
-          setCurriculumSeleccionado(null);
-          setEliminarCurriculum(false);
-
-          setRespaldo({
-            ...respaldoActual,
-            curriculumGuardado: curriculumSeleccionado.name,
-          });
-
-        } else if (eliminarCurriculum && curriculumGuardado) {
-          await eliminarArchivoPerfil(token);
-
-          setCurriculumGuardado(null);
-          setEliminarCurriculum(false);
-
-          setRespaldo({
-            ...respaldoActual,
-            curriculumGuardado: null,
-          });
-        }
-
-      } catch (error: any) {
-        Alert.alert(
-          'Perfil guardado parcialmente',
-          'Tus datos se guardaron, pero no se pudo actualizar el currículum: ' +
-            (error.message || 'Error desconocido.')
-        );
-        return;
-      }
-
+    // Validar los campos necesarios para poder postularse
+    if (!datos.titular.trim() || !datos.resumen.trim()) {
       Alert.alert(
-        'Perfil actualizado',
-        'Tus cambios se guardaron correctamente.'
+        'Completa tu perfil profesional',
+        'Antes de guardar, agrega tu titular profesional y tu resumen profesional. Estos datos son necesarios para postularte a una vacante.'
       );
+      return;
+    }
+
+    const separarPeriodo = (periodo: string) => {
+      const partes = periodo.split(/\s*-\s*/);
+
+      return {
+        start: partes[0] ?? '',
+        end: partes[1] ?? '',
+      };
+    };
+
+    const datosAPI = {
+      fullName: datos.nombre.trim(),
+      phone: datos.telefono.trim(),
+      city: datos.ciudad.trim(),
+      state: datos.estado.trim(),
+      postalCode: datos.codigoPostal.trim(),
+
+      // Datos profesionales obligatorios
+      professionalHeadline: datos.titular.trim(),
+      professionalSummary: datos.resumen.trim(),
+
+      contactMethods: contactos,
+      skills: tecnicas,
+      habilidadesPersonalizadas: personales,
+
+      idiomas: idiomas.map(item => ({
+        language: item.titulo,
+        level: item.subtitulo,
+      })),
+
+      experiencia: experiencias.map(item => ({
+        position: item.titulo,
+        organization: item.subtitulo,
+        type: '',
+        ...separarPeriodo(item.periodo),
+        achievements: '',
+      })),
+
+      educacion: educacion.map(item => ({
+        program: item.titulo,
+        institution: item.subtitulo,
+        ...separarPeriodo(item.periodo),
+        details: '',
+      })),
+
+      disabilityTypes: tiposAccesibilidad,
+      adaptaciones: adaptaciones,
+      disabilityVisibility: compartirAdaptaciones
+        ? ['Compartir']
+        : [],
+    };
+
+    // Guardar perfil en la API
+    await actualizarPerfil(token, datosAPI);
+
+    const respaldoActual: ProfileSnapshot = {
+      datos: { ...datos },
+      contactos: [...contactos],
+      tecnicas: [...tecnicas],
+      personales: [...personales],
+      idiomas: idiomas.map(item => ({ ...item })),
+      experiencias: experiencias.map(item => ({ ...item })),
+      educacion: educacion.map(item => ({ ...item })),
+      tiposAccesibilidad: [...tiposAccesibilidad],
+      adaptaciones: [...adaptaciones],
+      compartirAdaptaciones,
+      curriculumGuardado,
+    };
+
+    setRespaldo(respaldoActual);
+
+    // Subir o eliminar currículum
+    try {
+      if (curriculumSeleccionado) {
+        await subirArchivoPerfil(token, curriculumSeleccionado);
+
+        setCurriculumGuardado(curriculumSeleccionado.name);
+        setCurriculumSeleccionado(null);
+        setEliminarCurriculum(false);
+
+        setRespaldo({
+          ...respaldoActual,
+          curriculumGuardado: curriculumSeleccionado.name,
+        });
+
+      } else if (eliminarCurriculum && curriculumGuardado) {
+        await eliminarArchivoPerfil(token);
+
+        setCurriculumGuardado(null);
+        setEliminarCurriculum(false);
+
+        setRespaldo({
+          ...respaldoActual,
+          curriculumGuardado: null,
+        });
+      }
 
     } catch (error: any) {
-      console.log('ERROR AL GUARDAR PERFIL:', error);
-
       Alert.alert(
-        'Error',
-        error.message || 'No se pudo actualizar tu perfil.'
+        'Perfil guardado parcialmente',
+        'Tus datos se guardaron, pero no se pudo actualizar el currículum: ' +
+          (error.message || 'Error desconocido.')
       );
+      return;
     }
-  };
+
+    Alert.alert(
+      'Perfil actualizado',
+      'Tus cambios se guardaron correctamente.'
+    );
+
+  } catch (error: any) {
+    console.log('ERROR AL GUARDAR PERFIL:', error);
+
+    Alert.alert(
+      'Error',
+      error.message || 'No se pudo actualizar tu perfil.'
+    );
+  }
+};
+
 
   // TEXTOS DEL MODAL
   const modalTitle =
